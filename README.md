@@ -5,8 +5,6 @@
 
 A gameplay mod for **Nuclear Option** (0.35 "Cold Front", Unity 6) that turns the **Q-4D Hammerhead** drone into a one-way attack drone.
 
-> **AI assistance declaration.** This mod was written with substantial help from a generative AI coding assistant (Claude Code). All code is in this repository, contains no obfuscation, and ships no assets taken from the game: sounds, textures and the operator-feed overlay are generated in code at runtime.
-
 ## Features
 
 - **Kamikaze Warhead** - a new weapon option for the Q-4D Hammerhead (in the "Inner Weapon Bay" hardpoint set). With the warhead station selected, the fire button does not launch anything: each press toggles **SAFE / ARMED**. An armed drone detonates when it hits a unit, building, ship, the ground or water, or when the part carrying the warhead is shattered. The blast is a real game explosion (shockwave and fragmentation), so kills are credited to the drone's owner.
@@ -55,4 +53,4 @@ The project references the game's own assemblies from `GameDir` (they are not in
 
 ## License
 
-[MIT](LICENSE). Nuclear Option is a game by Shockfront Studios; this is an unofficial community mod and is not affiliated with them.
+[MIT](LICENSE). The mod ships no assets taken from the game: sounds, textures and the operator-feed overlay are generated in code at runtime. Nuclear Option is a game by Shockfront Studios; this is an unofficial community mod and is not affiliated with them.
