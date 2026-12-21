@@ -2,8 +2,8 @@ using System;
 using System.Reflection;
 using BepInEx;
 using BepInEx.Logging;
-using HammerheadKamikaze.Networking;
-using HammerheadKamikaze.Patches;
+using HammerheadKamikaze.Content.Patches;
+using HammerheadKamikaze.Warhead.Network;
 using HarmonyLib;
 using NuclearOption.Networking;
 
@@ -14,7 +14,7 @@ namespace HammerheadKamikaze
     {
         public const string PluginGuid = "com.nuclearoption.hammerheadkamikaze";
         public const string PluginName = "Hammerhead Kamikaze";
-        public const string PluginVersion = "0.2.0";
+        public const string PluginVersion = "0.2.1";
 
         public static Plugin Instance { get; private set; }
         public static ManualLogSource Log { get; private set; }

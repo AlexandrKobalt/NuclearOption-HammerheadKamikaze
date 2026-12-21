@@ -15,11 +15,11 @@ A gameplay mod for **Nuclear Option** (0.35 "Cold Front", Unity 6) that turns th
 
 1. Install [BepInEx 5](https://github.com/BepInEx/BepInEx) (Mono, x64) into the game folder - or let **NOMM** (Nuclear Option Mod Manager) do it.
 2. Put `HammerheadKamikaze.dll` into `Nuclear Option/BepInEx/plugins/HammerheadKamikaze/`.
-3. Start the game. The log (`BepInEx/LogOutput.log`) should contain `Hammerhead Kamikaze 0.2.0 loaded successfully`.
+3. Start the game. The log (`BepInEx/LogOutput.log`) should contain `Hammerhead Kamikaze 0.2.1 loaded successfully`.
 
 ### Multiplayer
 
-The mod must be installed on the **host/server and on every player** in the lobby: it adds new weapon definitions that all machines must know about. The explosion is spawned by the server and replicated by the game itself; the pilot's client reports the SAFE/ARMED switch and impacts to the server through two small custom network messages (`Networking/WarheadNetwork.cs`).
+The mod must be installed on the **host/server and on every player** in the lobby: it adds new weapon definitions that all machines must know about. The explosion is spawned by the server and replicated by the game itself; the pilot's client reports the SAFE/ARMED switch and impacts to the server through two small custom network messages (`Warhead/Network/WarheadNetwork.cs`).
 
 ## Configuration
 
@@ -27,17 +27,18 @@ The mod must be installed on the **host/server and on every player** in the lobb
 
 | Section | Option | Default | Meaning |
 |---|---|---|---|
-| Presentation | `CustomFlightHud` | true | Replace the vanilla flight HUD with the operator HUD in drone first-person view |
-| Presentation | `FeedHudPosition` | Bottom | Screen edge (`Bottom` / `Top`) where the operator telemetry panel is docked |
 | AI | `AllowRandomAiLoadout` | false | Let airbase AI Hammerheads randomly pick the warhead |
-| Presentation | `EnableOperatorFeedFx` | true | Operator video-link overlay |
-| Presentation | `FeedIntro`, `FeedIntroSkipKey`, `FeedSounds`, `FeedTelemetry`, `FeedInterferenceSensitivity` | | Intro, skip key (Enter), sounds, telemetry panel, interference strength |
+| OperatorView | `Enabled` | true | Operator view for drones in first-person view (picture effects, intro, operator HUD) |
+| OperatorView | `CustomFlightHud` | true | Replace the vanilla flight HUD with the operator HUD |
+| OperatorView | `Intro`, `IntroFirstConnectOnly`, `IntroSkipKey` | | Connect intro, only on the first connect, skip key (Enter) |
+| OperatorView | `Sounds`, `InterferenceSensitivity` | | Feed sounds, strength of the reactive interference |
+| OperatorView | `TelemetryStripPosition`, `TelemetryStripDetails` | Bottom, true | Telemetry strip over the vanilla HUD, only when `CustomFlightHud` is false: screen edge (`Bottom` / `Top`) and full telemetry or REC only |
 
 ## Status and known limitations
 
 - Tested in single player. The multiplayer synchronisation is implemented but **has not yet been tested with several players** - bug reports with a `LogOutput.log` are very welcome.
 - The behaviour of the C-75 cassette in flight has not been tested separately.
-- AI-controlled kamikaze behaviour is **not implemented yet**: an AI Hammerhead from the cassette flies like a normal Q-4D and does not arm the warhead. The `AiTerminalRangeMeters`, `AiIgnoreEvadeRangeMeters` and `AiAirProximityFuseMeters` options are reserved and currently do nothing.
+- AI-controlled kamikaze behaviour is **not implemented yet**: an AI Hammerhead from the cassette flies like a normal Q-4D and does not arm the warhead.
 - In multiplayer the visual size of the explosion on remote clients comes from the reference missile prefab; damage is computed by the server.
 
 ## Building from source

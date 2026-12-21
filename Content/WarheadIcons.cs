@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using HammerheadKamikaze.Warhead;
 using UnityEngine;
 
 namespace HammerheadKamikaze.Content
@@ -83,6 +84,21 @@ namespace HammerheadKamikaze.Content
             _height = height;
             Cache.Clear();
             Plugin.Log.LogInfo($"Warhead icons are drawn at {_width}x{_height}, the most common vanilla weapon icon size ({bestCount} icons).");
+        }
+
+        /// <summary>
+        /// Gives every registered warhead its icon. Safe to call repeatedly; called again when the icon is first needed
+        /// (a weapon is mounted, the loadout menu shows it), because the size reference may load after registration.
+        /// </summary>
+        public static void EnsureAssigned()
+        {
+            foreach (WarheadTier tier in WarheadTiers.All)
+            {
+                if (tier.Info != null)
+                {
+                    tier.Info.weaponIcon = Get(tier);
+                }
+            }
         }
 
         /// <summary>Icon of one warhead tier: its yield as text on a plate ("400" over "KG", "1" over "KT").</summary>

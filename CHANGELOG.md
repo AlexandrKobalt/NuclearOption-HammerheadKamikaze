@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.1
+
+### Fixed
+- The drone HUD is no longer drawn over the map and the pause menu: it now shows and hides exactly like the standard HUD.
+
+### Changed
+- **Settings were renamed** so that each name says what the setting does. If you changed any of them, set the values again under the new names. The old `[Presentation]` section can be deleted.
+  - Section `[Presentation]` → `[OperatorView]`.
+  - `EnableOperatorFeedFx` → `Enabled` (turns the whole operator view on or off).
+  - `FeedIntro` → `Intro`, `FeedIntroFirstConnectOnly` → `IntroFirstConnectOnly`, `FeedIntroSkipKey` → `IntroSkipKey`.
+  - `FeedSounds` → `Sounds`, `FeedInterferenceSensitivity` → `InterferenceSensitivity`.
+  - `FeedHudPosition` → `TelemetryStripPosition`, `FeedTelemetry` → `TelemetryStripDetails`. Both only apply when `CustomFlightHud = false`.
+- `AiTerminalRangeMeters`, `AiIgnoreEvadeRangeMeters` and `AiAirProximityFuseMeters` were removed from the `[AI]` section: they had no effect. Those lines can be deleted from the file.
+
 ## 0.2.0
 
 ### New
