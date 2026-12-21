@@ -17,17 +17,16 @@ namespace HammerheadKamikaze.Patches
         [HarmonyPostfix]
         private static void Postfix(HardpointSet __instance, Loadout loadout, ref bool __result)
         {
-            WeaponMount warhead = KamikazeContentRegistry.WarheadMount;
-            if (__result || warhead == null || __instance.weaponOptions.Contains(warhead))
+            if (__result || KamikazeContentRegistry.WarheadMount == null || __instance.weaponOptions.Contains(KamikazeContentRegistry.WarheadMount))
             {
-                // Already blocked, mod not ready, or this is the set that carries the warhead.
+                // Already blocked, mod not ready, or this is the set that carries the warheads.
                 return;
             }
 
             List<Loadout.Mount> mounts = loadout.mounts;
             for (int i = 0; i < mounts.Count; i++)
             {
-                if (mounts[i].MountType != MountType.Empty && mounts[i].WeaponMount == warhead)
+                if (mounts[i].MountType != MountType.Empty && WarheadTiers.IsWarheadMount(mounts[i].WeaponMount))
                 {
                     __result = true;
                     return;
@@ -67,7 +66,7 @@ namespace HammerheadKamikaze.Patches
                 {
                     mounts[i] = Reroll(sets[i], parentAirbase);
                 }
-                else if (picked.WeaponMount == KamikazeContentRegistry.WarheadMount)
+                else if (WarheadTiers.IsWarheadMount(picked.WeaponMount))
                 {
                     for (int j = 0; j < mounts.Count; j++)
                     {
@@ -126,7 +125,7 @@ namespace HammerheadKamikaze.Patches
         [HarmonyPostfix]
         private static void Postfix(AircraftSelectionMenu __instance, WeaponMount mount)
         {
-            if (mount == null || mount != KamikazeContentRegistry.WarheadMount || mount.info == null || mount.info.weaponIcon == null)
+            if (!WarheadTiers.IsWarheadMount(mount) || mount.info == null || mount.info.weaponIcon == null)
             {
                 return;
             }

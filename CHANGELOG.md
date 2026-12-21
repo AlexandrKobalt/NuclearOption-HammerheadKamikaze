@@ -1,0 +1,16 @@
+# Changelog
+
+## 0.2.0
+
+### New
+- **Three warheads:** 400 kg, 2000 kg and a tactical nuclear 1.5 kt. Each one is named after its yield, and the yield is also written on the weapon icon.
+- **The nuclear warhead follows the same rules as the game's other tactical weapons:** the mission must allow them, you need the required rank, and the airbase must have warheads in stock.
+- **New HUD when flying a drone in first-person view.** It replaces the standard HUD and is styled as a camera feed overlay: speed and altitude on the sides, heading at the bottom, a targeting reticle with a flight-path marker in the centre, and fuel, throttle, endurance, range, position, relay link, structure and wind in the corners. The weapon panel, map and warnings are unchanged.
+  Don't like it? Open `BepInEx/config/com.nuclearoption.hammerheadkamikaze.cfg`, set `CustomFlightHud = false` under `[Presentation]` and restart the game to get the standard HUD back.
+
+### Changed
+- The yield, weight and price of the warheads can no longer be changed in the config. If you edited the `[Warhead]` section, those values are now ignored and the section can be deleted.
+- Switching back to the drone from an external camera no longer shows the "LINK RESTORED" screen: you go straight to the live picture.
+
+## 0.1.0
+First release.

@@ -13,6 +13,14 @@ namespace HammerheadKamikaze.Components
     /// </summary>
     public sealed class KamikazeWarheadWeapon : Weapon
     {
+        /// <summary>Index into <see cref="WarheadTiers"/>; a public field so Unity copies it when the prefab is instantiated.</summary>
+        public int tierIndex;
+
+        internal WarheadTier Tier
+        {
+            get { return WarheadTiers.Get(tierIndex); }
+        }
+
         public bool IsArmed { get; private set; }
         public bool HasDetonated { get; private set; }
 

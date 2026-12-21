@@ -26,6 +26,8 @@ namespace HammerheadKamikaze.Presentation
     /// Purely presentational and local to the player: nothing here is networked.
     /// Created each time <see cref="CameraCockpitState"/> is entered (see <c>Patches.DroneOperatorViewPatch</c>).
     /// </summary>
+    // Runs its LateUpdate after the game's HUD scripts, so the vanilla instruments are hidden after they have refreshed themselves.
+    [DefaultExecutionOrder(500)]
     internal sealed class DroneOperatorFeed : MonoBehaviour
     {
         private enum Phase
@@ -104,8 +106,11 @@ namespace HammerheadKamikaze.Presentation
         private Image _rollBar;
         private Image[] _tearBars;
         private CanvasGroup _hudGroup;
+        private Transform _hudRoot;
+        private GameObject _panelObject;
+        private DroneFlightHud _flightHud;
+        private VanillaHud _vanillaHud;
         private TextMeshProUGUI _telemetryText;
-        private TextMeshProUGUI _recText;
         private TextMeshProUGUI _alertText;
 
         private Image _flash;
@@ -175,6 +180,17 @@ namespace HammerheadKamikaze.Presentation
             BuildVolume();
             BuildCanvas();
 
+            if (ModConfig.CustomFlightHud.Value)
+            {
+                // Our own flight HUD replaces the vanilla instruments for the whole time the operator view is up.
+                _vanillaHud = new VanillaHud();
+                _vanillaHud.Apply();
+                _flightHud = new DroneFlightHud(_hudRoot, aircraft, _telemetry);
+
+                // Its corner blocks carry the telemetry, so the old bottom strip is not needed.
+                _panelObject.SetActive(false);
+            }
+
             _mode = ChooseMode(aircraft);
             ConnectedAircraft.Add(aircraft.GetInstanceID());
             if (ConnectedAircraft.Count > 64)
@@ -224,10 +240,13 @@ namespace HammerheadKamikaze.Presentation
                     FeedAudio.PlayPowerOn();
                     break;
                 case IntroMode.Quick:
-                case IntroMode.Restore:
                     _introGroup.alpha = 1f;
                     _introBackground.color = new Color(0f, 0.03f, 0f, 0.6f);
                     SetPhase(Phase.Console);
+                    break;
+                case IntroMode.Restore:
+                    // Returning from an external camera: no intro of any kind, straight to the live feed.
+                    SetPhase(Phase.Live);
                     break;
                 default:
                     SetPhase(Phase.LinkUp);
@@ -266,6 +285,7 @@ namespace HammerheadKamikaze.Presentation
                     _cardContainer.gameObject.SetActive(false);
                     _hudGroup.alpha = 1f;
                     _volume.weight = 1f;
+                    RefreshTelemetryText();
                     break;
             }
         }
@@ -288,6 +308,7 @@ namespace HammerheadKamikaze.Presentation
 
         private void OnDestroy()
         {
+            _vanillaHud?.Restore();
             _interference?.Dispose();
 
             if (_volume != null && _volume.sharedProfile != null)
@@ -317,6 +338,7 @@ namespace HammerheadKamikaze.Presentation
                 {
                     _telemetry.Update(Time.deltaTime);
                     _interference.Update(_telemetry, Time.deltaTime);
+                    UpdateFlightHud();
 
                     if (_phase <= Phase.Console && SkipRequested())
                     {
@@ -352,6 +374,57 @@ namespace HammerheadKamikaze.Presentation
             if (_phase != Phase.Terminating)
             {
                 RenderInterference(dt);
+            }
+        }
+
+        /// <summary>
+        /// Runs the replacement flight HUD. If it ever throws, it is switched off and the vanilla HUD comes back,
+        /// so a bug here can never leave the pilot without instruments.
+        /// </summary>
+        private void UpdateFlightHud()
+        {
+            if (_flightHud == null)
+            {
+                return;
+            }
+
+            try
+            {
+                _flightHud.Update(Time.unscaledDeltaTime);
+            }
+            catch (Exception ex)
+            {
+                DisableCustomHud(ex);
+            }
+        }
+
+        private void LateUpdate()
+        {
+            if (_vanillaHud == null)
+            {
+                return;
+            }
+
+            try
+            {
+                _vanillaHud.Maintain(Time.unscaledDeltaTime);
+            }
+            catch (Exception ex)
+            {
+                DisableCustomHud(ex);
+            }
+        }
+
+        private void DisableCustomHud(Exception ex)
+        {
+            Plugin.Log.LogError($"Drone flight HUD failed and was switched off, the vanilla HUD is restored: {ex}");
+            _vanillaHud?.Restore();
+            _vanillaHud = null;
+            _flightHud?.Destroy();
+            _flightHud = null;
+            if (_panelObject != null)
+            {
+                _panelObject.SetActive(true);
             }
         }
 
@@ -454,7 +527,7 @@ namespace HammerheadKamikaze.Presentation
             }
 
             bool cursor = Mathf.Repeat(Time.unscaledTime * 2.5f, 1f) < 0.5f;
-            _consoleText.text = "<mspace=0.56em>" + _typed + (cursor ? "_" : " ") + "</mspace>";
+            _consoleText.text = FeedStyle.Mono(_typed + (cursor ? "_" : " "));
         }
 
         private void UpdateLinkUp()
@@ -491,77 +564,77 @@ namespace HammerheadKamikaze.Presentation
 
         private void RefreshTelemetryText()
         {
-            if (ModConfig.FeedTelemetry.Value)
-            {
-                _telemetryText.text = BuildTelemetryText();
-            }
-            else
-            {
-                _telemetryText.text = string.Empty;
-            }
+            _telemetryText.text = BuildPanelText();
 
-            bool blink = Mathf.Repeat(Time.unscaledTime, 1.2f) < 0.7f;
-            _recText.text = "<mspace=0.56em>" + (blink ? "<color=#ff3030>REC</color>" : "   ") + " " + FormatTime(_telemetry.FlightTime) + "</mspace>";
-
-            // Alerts: strong interference cause, otherwise bingo fuel.
-            string alert = string.Empty;
+            // Alerts above the panel: interference cause, missile warning, time to ground, bingo fuel.
+            StringBuilder alert = new StringBuilder(128);
+            FeedTelemetry t = _telemetry;
             if (_interference.IsStrong)
             {
-                alert = "<color=#ff4040>SIGNAL INTERFERENCE: " + FeedInterference.Label(_interference.Dominant) + "</color>";
+                alert.Append("<color=#ff4040>SIGNAL INTERFERENCE: ").Append(FeedInterference.Label(_interference.Dominant)).Append("</color>\n");
             }
-            else if (_telemetry.Bingo && Mathf.Repeat(Time.unscaledTime, 1f) < 0.6f)
-            {
-                alert = "<color=#ffb030>BINGO FUEL - RETURN TO RELAY</color>";
-            }
-
-            _alertText.text = alert;
-        }
-
-        private string BuildTelemetryText()
-        {
-            FeedTelemetry t = _telemetry;
-            StringBuilder sb = new StringBuilder(256);
-            sb.Append("<mspace=0.56em>");
-
-            sb.Append("LINK  ").Append(_unitLabel.ToUpperInvariant()).Append('\n');
-            sb.Append("DIST  ").Append(UnitConverter.DistanceReading(t.DistanceFlown)).Append('\n');
-
-            string endurance = t.EnduranceSeconds >= 0f ? FormatTime(t.EnduranceSeconds) : "--:--";
-            string range = t.RangeMeters >= 0f ? UnitConverter.DistanceReading(t.RangeMeters) : "---";
-            sb.Append("ENDR  ").Append(endurance).Append("  RNG ").Append(range).Append('\n');
-
-            if (t.HasBase)
-            {
-                string los = t.HasLineOfSight ? "LOS" : "<color=#ffb030>OBSTR</color>";
-                sb.Append("RELAY ").Append(Truncate(Clean(t.BaseName).ToUpperInvariant(), 16)).Append(' ')
-                  .Append(UnitConverter.DistanceReading(t.BaseDistance)).Append(' ').Append(los).Append('\n');
-            }
-            else
-            {
-                sb.Append("RELAY NONE\n");
-            }
-
-            sb.Append("STRUC ").Append(Mathf.RoundToInt(t.Structure * 100f)).Append('%');
-            if (t.WindSpeed > 0.5f)
-            {
-                sb.Append("  WIND ").Append(Mathf.RoundToInt(t.WindFrom).ToString("000")).Append("°/").Append(UnitConverter.SpeedReading(t.WindSpeed));
-            }
-
-            sb.Append('\n');
 
             if (t.IncomingMissile)
             {
-                sb.Append("<color=#ff4040>THREAT MSL WARNING</color>\n");
+                alert.Append("<color=#ff4040>THREAT MSL WARNING</color>\n");
             }
 
             if (t.TimeToGround > 0f && t.TimeToGround < 15f)
             {
                 string color = t.TimeToGround < 5f ? "#ff4040" : "#ffb030";
-                sb.Append("<color=").Append(color).Append(">TTG   ").Append(t.TimeToGround.ToString("0.0")).Append(" s</color>\n");
+                alert.Append("<color=").Append(color).Append(">TTG ").Append(t.TimeToGround.ToString("0.0")).Append(" s</color>\n");
             }
 
-            sb.Append("</mspace>");
-            return sb.ToString();
+            if (t.Bingo && Mathf.Repeat(Time.unscaledTime, 1f) < 0.6f)
+            {
+                alert.Append("<color=#ffb030>BINGO FUEL - RETURN TO RELAY</color>\n");
+            }
+
+            _alertText.text = alert.ToString().TrimEnd('\n');
+        }
+
+        /// <summary>Two compact lines for the docked panel: REC / link / distance / endurance, then relay / structure / wind.</summary>
+        private string BuildPanelText()
+        {
+            FeedTelemetry t = _telemetry;
+            const string sep = "  |  ";
+
+            bool blink = Mathf.Repeat(Time.unscaledTime, 1.2f) < 0.7f;
+            StringBuilder line1 = new StringBuilder(128);
+            line1.Append(blink ? "<color=#ff3030>REC</color>" : "<color=#ff303040>REC</color>")
+                 .Append(' ').Append(FormatTime(t.FlightTime));
+
+            if (!ModConfig.FeedTelemetry.Value)
+            {
+                return FeedStyle.Mono(line1.ToString());
+            }
+
+            line1.Append(sep).Append(Truncate(_unitLabel.ToUpperInvariant(), 20));
+            line1.Append(sep).Append("DIST ").Append(UnitConverter.DistanceReading(t.DistanceFlown));
+
+            string endurance = t.EnduranceSeconds >= 0f ? FormatTime(t.EnduranceSeconds) : "--:--";
+            string range = t.RangeMeters >= 0f ? UnitConverter.DistanceReading(t.RangeMeters) : "---";
+            line1.Append(sep).Append("ENDR ").Append(endurance).Append("  RNG ").Append(range);
+
+            StringBuilder line2 = new StringBuilder(128);
+            if (t.HasBase)
+            {
+                string los = t.HasLineOfSight ? "LOS" : "<color=#ffb030>OBSTR</color>";
+                line2.Append("RELAY ").Append(Truncate(Clean(t.BaseName).ToUpperInvariant(), 16)).Append(' ')
+                     .Append(UnitConverter.DistanceReading(t.BaseDistance)).Append(' ').Append(los);
+            }
+            else
+            {
+                line2.Append("RELAY NONE");
+            }
+
+            line2.Append(sep).Append("STRUC ").Append(Mathf.RoundToInt(t.Structure * 100f)).Append('%');
+            if (t.WindSpeed > 0.5f)
+            {
+                line2.Append(sep).Append("WIND ").Append(Mathf.RoundToInt(t.WindFrom).ToString("000")).Append("°/").Append(UnitConverter.SpeedReading(t.WindSpeed));
+            }
+
+            return FeedStyle.Mono(line1 + "\n" + line2);
         }
 
         // ---- interference rendering
@@ -754,10 +827,7 @@ namespace HammerheadKamikaze.Presentation
                         "LINK ESTABLISHED"
                     };
                 default:
-                    return new List<string>
-                    {
-                        "LINK RESTORED // " + unit
-                    };
+                    return new List<string>();
             }
         }
 
@@ -910,7 +980,7 @@ namespace HammerheadKamikaze.Presentation
             osdRect.pivot = new Vector2(1f, 1f);
             osdRect.anchoredPosition = new Vector2(-30f, -20f);
             osdRect.sizeDelta = new Vector2(300f, 90f);
-            _cardOsd.text = "<mspace=0.6em>CH 04</mspace>";
+            _cardOsd.text = FeedStyle.Mono("CH 04");
 
             _consoleText = CreateText(introObject.transform, TextAlignmentOptions.TopLeft, 26f, new Color(0.55f, 1f, 0.62f));
             RectTransform consoleRect = _consoleText.rectTransform;
@@ -956,29 +1026,81 @@ namespace HammerheadKamikaze.Presentation
             _hudGroup.interactable = false;
             _hudGroup.blocksRaycasts = false;
 
-            _telemetryText = CreateText(hudObject.transform, TextAlignmentOptions.TopLeft, 21f, new Color(0.6f, 1f, 0.65f, 0.85f));
-            RectTransform telemetryRect = _telemetryText.rectTransform;
-            telemetryRect.anchorMin = new Vector2(0f, 1f);
-            telemetryRect.anchorMax = new Vector2(0f, 1f);
-            telemetryRect.pivot = new Vector2(0f, 1f);
-            telemetryRect.anchoredPosition = new Vector2(24f, -24f);
-            telemetryRect.sizeDelta = new Vector2(760f, 260f);
+            _hudRoot = hudObject.transform;
+            BuildBrackets(hudObject.transform);
 
-            _recText = CreateText(hudObject.transform, TextAlignmentOptions.TopRight, 24f, new Color(0.6f, 1f, 0.65f, 0.9f));
-            RectTransform recRect = _recText.rectTransform;
-            recRect.anchorMin = new Vector2(1f, 1f);
-            recRect.anchorMax = new Vector2(1f, 1f);
-            recRect.pivot = new Vector2(1f, 1f);
-            recRect.anchoredPosition = new Vector2(-24f, -24f);
-            recRect.sizeDelta = new Vector2(400f, 40f);
+            // Own docked panel instead of loose text over the vanilla HUD: a compact backed strip on one screen edge.
+            bool top = ModConfig.FeedHudPlacement.Value == FeedHudPosition.Top;
+            float edgeY = top ? 1f : 0f;
+            float sign = top ? -1f : 1f;
+
+            GameObject panelObject = new GameObject("Panel");
+            panelObject.transform.SetParent(hudObject.transform, false);
+            _panelObject = panelObject;
+            RectTransform panelRect = panelObject.AddComponent<RectTransform>();
+            panelRect.anchorMin = new Vector2(0.5f, edgeY);
+            panelRect.anchorMax = new Vector2(0.5f, edgeY);
+            panelRect.pivot = new Vector2(0.5f, edgeY);
+            panelRect.anchoredPosition = new Vector2(0f, sign * 10f);
+            panelRect.sizeDelta = new Vector2(900f, 62f);
+
+            Image panelBackground = panelObject.AddComponent<Image>();
+            panelBackground.color = new Color(0.01f, 0.06f, 0.02f, 0.55f);
+            panelBackground.raycastTarget = false;
+
+            // Accent line on the panel edge that faces the screen centre.
+            Image accent = CreateFullscreenImage<Image>("Accent", panelObject.transform);
+            accent.color = new Color(0.45f, 1f, 0.55f, 0.7f);
+            RectTransform accentRect = accent.rectTransform;
+            accentRect.anchorMin = new Vector2(0f, top ? 0f : 1f);
+            accentRect.anchorMax = new Vector2(1f, top ? 0f : 1f);
+            accentRect.pivot = new Vector2(0.5f, top ? 0f : 1f);
+            accentRect.sizeDelta = new Vector2(0f, 2f);
+            accentRect.anchoredPosition = Vector2.zero;
+
+            _telemetryText = CreateText(panelObject.transform, TextAlignmentOptions.Center, 20f, new Color(0.6f, 1f, 0.65f, 0.92f));
+            StretchToParent(_telemetryText.rectTransform);
+            _telemetryText.rectTransform.offsetMin = new Vector2(10f, 4f);
+            _telemetryText.rectTransform.offsetMax = new Vector2(-10f, -6f);
+            _telemetryText.textWrappingMode = TextWrappingModes.NoWrap;
+            _telemetryText.overflowMode = TextOverflowModes.Overflow;
 
             _alertText = CreateText(hudObject.transform, TextAlignmentOptions.Bottom, 30f, Color.white);
             RectTransform alertRect = _alertText.rectTransform;
             alertRect.anchorMin = new Vector2(0.5f, 0f);
             alertRect.anchorMax = new Vector2(0.5f, 0f);
             alertRect.pivot = new Vector2(0.5f, 0f);
-            alertRect.anchoredPosition = new Vector2(0f, 150f);
-            alertRect.sizeDelta = new Vector2(1200f, 60f);
+            alertRect.anchoredPosition = new Vector2(0f, 215f);
+            alertRect.sizeDelta = new Vector2(1200f, 120f);
+        }
+
+        /// <summary>Viewfinder corner brackets at the screen margin; thin, so they stay clear of the vanilla HUD.</summary>
+        private static void BuildBrackets(Transform parent)
+        {
+            Color color = new Color(0.55f, 1f, 0.6f, 0.5f);
+            const float margin = 14f;
+            const float length = 40f;
+            const float thickness = 2f;
+
+            for (int corner = 0; corner < 4; corner++)
+            {
+                float ax = (corner & 1) == 0 ? 0f : 1f;
+                float ay = (corner & 2) == 0 ? 0f : 1f;
+                float dx = ax == 0f ? 1f : -1f;
+                float dy = ay == 0f ? 1f : -1f;
+
+                for (int arm = 0; arm < 2; arm++)
+                {
+                    Image bar = CreateFullscreenImage<Image>("Bracket" + corner + "_" + arm, parent);
+                    bar.color = color;
+                    RectTransform rt = bar.rectTransform;
+                    rt.anchorMin = new Vector2(ax, ay);
+                    rt.anchorMax = new Vector2(ax, ay);
+                    rt.pivot = new Vector2(ax, ay);
+                    rt.anchoredPosition = new Vector2(dx * margin, dy * margin);
+                    rt.sizeDelta = arm == 0 ? new Vector2(length, thickness) : new Vector2(thickness, length);
+                }
+            }
         }
 
         private static T CreateFullscreenImage<T>(string name, Transform parent) where T : Graphic
@@ -996,7 +1118,7 @@ namespace HammerheadKamikaze.Presentation
             GameObject obj = new GameObject("Text");
             obj.transform.SetParent(parent, false);
             TextMeshProUGUI text = obj.AddComponent<TextMeshProUGUI>();
-            TMP_FontAsset font = ResolveFont();
+            TMP_FontAsset font = FeedStyle.Font;
             if (font != null)
             {
                 text.font = font;
@@ -1008,28 +1130,6 @@ namespace HammerheadKamikaze.Presentation
             text.raycastTarget = false;
             text.text = string.Empty;
             return text;
-        }
-
-        private static TMP_FontAsset _fontCache;
-
-        private static TMP_FontAsset ResolveFont()
-        {
-            if (_fontCache != null)
-            {
-                return _fontCache;
-            }
-
-            _fontCache = TMP_Settings.defaultFontAsset;
-            if (_fontCache == null)
-            {
-                _fontCache = Resources.FindObjectsOfTypeAll<TMP_FontAsset>().FirstOrDefault();
-                if (_fontCache == null)
-                {
-                    Plugin.Log.LogWarning("Operator feed: no TMP font asset found; text may not render.");
-                }
-            }
-
-            return _fontCache;
         }
 
         private static void StretchToParent(RectTransform rect)

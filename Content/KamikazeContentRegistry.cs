@@ -19,17 +19,16 @@ namespace HammerheadKamikaze.Content
     internal static class KamikazeContentRegistry
     {
         public const string DroneJsonKey = "UCAV1";
-        public const string WarheadMountKey = "ucav1_kamikaze_warhead";
         public const string CargoMountKey = "c75_ucav1_kamikaze";
 
         private static readonly FieldInfo MountedUnitLoadoutField =
             typeof(MountedUnit).GetField("loadout", BindingFlags.Instance | BindingFlags.NonPublic);
 
         private static GameObject _container;
-        private static WeaponInfo _warheadInfo;
         private static WeaponMount _originalCargoMount;
 
-        public static WeaponMount WarheadMount { get; private set; }
+        /// <summary>The original (light) warhead mount; the C-75 cassette carries this one.</summary>
+        public static WeaponMount WarheadMount { get { return WarheadTiers.Original.Mount; } }
         public static WeaponMount CargoMount { get; private set; }
 
         /// <summary>Hardpoints in the set that carries the warhead (the game spawns one prefab per hardpoint).</summary>
@@ -37,7 +36,7 @@ namespace HammerheadKamikaze.Content
 
         public static bool IsKamikazeMount(WeaponMount mount)
         {
-            return mount != null && (mount == WarheadMount || mount == CargoMount);
+            return mount != null && (WarheadTiers.IsWarheadMount(mount) || mount == CargoMount);
         }
 
         public static void Register(Encyclopedia encyclopedia)
@@ -57,27 +56,15 @@ namespace HammerheadKamikaze.Content
             }
         }
 
-        /// <summary>
-        /// Assigns the warhead icon once GameAssets is loaded. Safe to call repeatedly.
-        /// </summary>
+        /// <summary>Gives every warhead its icon: the yield written on a plate (see <see cref="WarheadIcons"/>). Safe to call repeatedly.</summary>
         public static void TryAssignIcon()
         {
-            if (_warheadInfo == null || _warheadInfo.weaponIcon != null)
+            foreach (WarheadTier tier in WarheadTiers.All)
             {
-                return;
-            }
-
-            try
-            {
-                GameAssets assets = GameAssets.i;
-                if (assets != null && assets.warheadSprite != null)
+                if (tier.Info != null)
                 {
-                    _warheadInfo.weaponIcon = assets.warheadSprite;
+                    tier.Info.weaponIcon = WarheadIcons.Get(tier);
                 }
-            }
-            catch (Exception ex)
-            {
-                Plugin.Log.LogWarning($"Could not assign warhead icon yet: {ex.Message}");
             }
         }
 
@@ -107,39 +94,45 @@ namespace HammerheadKamikaze.Content
             }
 
             HardpointSet primarySet = droneSets[primaryIndex];
-            if (WarheadMount == null)
+            WarheadHardpointCount = Mathf.Max(primarySet.hardpoints.Count, 1);
+
+            foreach (WarheadTier tier in WarheadTiers.All)
             {
-                WarheadHardpointCount = Mathf.Max(primarySet.hardpoints.Count, 1);
-                WarheadMount = CreateWarheadMount(WarheadHardpointCount);
+                if (tier.Mount == null)
+                {
+                    tier.Mount = CreateWarheadMount(tier, WarheadHardpointCount);
+                }
+
+                if (!primarySet.weaponOptions.Contains(tier.Mount))
+                {
+                    primarySet.weaponOptions.Add(tier.Mount);
+                }
+
+                RegisterInEncyclopedia(encyclopedia, tier.Mount);
+                Plugin.Log.LogInfo($"Registered weapon mount '{tier.MountKey}' in hardpoint set #{primaryIndex} '{primarySet.name}' of {drone.jsonKey}.");
             }
 
-            if (!primarySet.weaponOptions.Contains(WarheadMount))
-            {
-                primarySet.weaponOptions.Add(WarheadMount);
-            }
-
-            RegisterInEncyclopedia(encyclopedia, WarheadMount);
-            Plugin.Log.LogInfo($"Registered weapon mount '{WarheadMountKey}' in hardpoint set #{primaryIndex} '{primarySet.name}' of {drone.jsonKey}.");
-
+            WarheadIcons.MatchVanillaSize(encyclopedia);
+            TryAssignIcon();
             RegisterCargoMount(encyclopedia, drone, droneSets.Length, primaryIndex);
         }
 
-        // ---------------------------------------------------------------- Q-4D warhead mount
+        // ---------------------------------------------------------------- Q-4D warhead mounts
 
-        private static WeaponMount CreateWarheadMount(int hardpointCount)
+        private static WeaponMount CreateWarheadMount(WarheadTier tier, int hardpointCount)
         {
-            float yield = ModConfig.BlastYieldKg.Value;
+            float yield = tier.YieldKg;
 
-            _warheadInfo = ScriptableObject.CreateInstance<WeaponInfo>();
-            _warheadInfo.name = WarheadMountKey + "_info";
-            _warheadInfo.hideFlags = HideFlags.HideAndDontSave;
-            _warheadInfo.weaponName = "Kamikaze Warhead";
-            _warheadInfo.shortName = "WARHEAD";
-            _warheadInfo.description =
-                "Integrated high-explosive warhead. Turns the Q-4D into a one-way attack drone: " +
-                "fire to toggle SAFE / ARMED, then crash into the target.";
-            _warheadInfo.effectiveness = new RoleIdentity { antiSurface = 1f, antiAir = 0.5f };
-            _warheadInfo.targetRequirements = new TargetRequirements
+            WeaponInfo warheadInfo = ScriptableObject.CreateInstance<WeaponInfo>();
+            tier.Info = warheadInfo;
+            warheadInfo.name = tier.MountKey + "_info";
+            warheadInfo.hideFlags = HideFlags.HideAndDontSave;
+            // The yield is written on the icon (WarheadIcons), so the name stays short enough for the HUD panel.
+            warheadInfo.weaponName = tier.Name;
+            warheadInfo.shortName = tier.ShortName;
+            warheadInfo.description = tier.Description;
+            warheadInfo.effectiveness = new RoleIdentity { antiSurface = 1f, antiAir = 0.5f };
+            warheadInfo.targetRequirements = new TargetRequirements
             {
                 lineOfSight = false,
                 minAltitude = 0f,
@@ -149,35 +142,38 @@ namespace HammerheadKamikaze.Content
                 maxSpeed = 2000f,
                 minAlignment = 15f
             };
-            _warheadInfo.pK = 0.9f;
-            _warheadInfo.fireInterval = 1f;
-            _warheadInfo.blastDamage = yield;
-            _warheadInfo.armorTierEffectiveness = 3f;
-            _warheadInfo.boresight = true;
-            _warheadInfo.useWeaponDoors = false;
+            warheadInfo.pK = 0.9f;
+            warheadInfo.fireInterval = 1f;
+            warheadInfo.blastDamage = yield;
+            warheadInfo.armorTierEffectiveness = tier.ArmorTierEffectiveness;
+            warheadInfo.boresight = true;
+            // The game's own tactical-weapon rules (mission permission, rank, airbase warhead stock, AI budget) hang on this flag.
+            warheadInfo.nuclear = tier.Nuclear;
+            warheadInfo.useWeaponDoors = false;
             // Cost and mass are carried by the mount (emptyCost / emptyMass), see KamikazeWarheadWeapon.
-            _warheadInfo.costPerRound = 0f;
-            _warheadInfo.massPerRound = 0f;
+            warheadInfo.costPerRound = 0f;
+            warheadInfo.massPerRound = 0f;
 
-            GameObject prefab = new GameObject("KamikazeWarhead");
+            GameObject prefab = new GameObject("KamikazeWarhead_" + tier.Index);
             prefab.transform.SetParent(GetContainer().transform, false);
             KamikazeWarheadWeapon weapon = prefab.AddComponent<KamikazeWarheadWeapon>();
-            weapon.info = _warheadInfo;
+            weapon.info = warheadInfo;
             weapon.ammo = 1;
             weapon.Rearmable = false;
+            weapon.tierIndex = tier.Index;
 
             WeaponMount mount = ScriptableObject.CreateInstance<WeaponMount>();
-            mount.name = WarheadMountKey;
+            mount.name = tier.MountKey;
             mount.hideFlags = HideFlags.HideAndDontSave;
-            mount.jsonKey = WarheadMountKey;
-            mount.mountName = "Kamikaze Warhead";
-            mount.description = _warheadInfo.description;
+            mount.jsonKey = tier.MountKey;
+            mount.mountName = warheadInfo.weaponName;
+            mount.description = warheadInfo.description;
             mount.prefab = prefab;
-            mount.info = _warheadInfo;
+            mount.info = warheadInfo;
             mount.ammo = 1;
             // The game charges / weighs the mount once per hardpoint of the set; split so the total matches the config.
-            mount.emptyCost = ModConfig.WarheadCost.Value / hardpointCount;
-            mount.emptyMass = ModConfig.WarheadMassKg.Value / hardpointCount;
+            mount.emptyCost = tier.Cost / hardpointCount;
+            mount.emptyMass = tier.MassKg / hardpointCount;
             mount.GearSafety = false;
             mount.GroundSafety = true;
             mount.sortWeapons = false;
@@ -284,7 +280,7 @@ namespace HammerheadKamikaze.Content
             {
                 info.name = CargoMountKey + "_info";
                 info.hideFlags = HideFlags.HideAndDontSave;
-                info.costPerRound += ModConfig.WarheadCost.Value;
+                info.costPerRound += WarheadTiers.Original.Cost;
                 info.weaponName = "UCAV1 (Kamikaze)";
             }
 
@@ -334,7 +330,7 @@ namespace HammerheadKamikaze.Content
             List<Loadout.Mount> mounts = new List<Loadout.Mount>(setCount);
             for (int i = 0; i < setCount; i++)
             {
-                mounts.Add(i == primaryIndex ? new Loadout.Mount(WarheadMount) : Loadout.Mount.Empty);
+                mounts.Add(i == primaryIndex ? new Loadout.Mount(WarheadTiers.Original.Mount) : Loadout.Mount.Empty);
             }
 
             return new Loadout(mounts);

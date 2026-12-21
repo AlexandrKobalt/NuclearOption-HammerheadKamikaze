@@ -2,16 +2,22 @@ using BepInEx.Configuration;
 
 namespace HammerheadKamikaze
 {
+    /// <summary>Where the operator-feed telemetry panel is docked.</summary>
+    public enum FeedHudPosition
+    {
+        Bottom,
+        Top
+    }
+
     public static class ModConfig
     {
-        public static ConfigEntry<float> BlastYieldKg { get; private set; }
-        public static ConfigEntry<float> WarheadMassKg { get; private set; }
-        public static ConfigEntry<float> WarheadCost { get; private set; }
+        public static ConfigEntry<FeedHudPosition> FeedHudPlacement { get; private set; }
         public static ConfigEntry<bool> AllowRandomAiLoadout { get; private set; }
         public static ConfigEntry<float> AiTerminalRangeMeters { get; private set; }
         public static ConfigEntry<float> AiIgnoreEvadeRangeMeters { get; private set; }
         public static ConfigEntry<float> AiAirProximityFuseMeters { get; private set; }
         public static ConfigEntry<bool> EnableOperatorFeedFx { get; private set; }
+        public static ConfigEntry<bool> CustomFlightHud { get; private set; }
         public static ConfigEntry<bool> FeedIntro { get; private set; }
         public static ConfigEntry<bool> FeedIntroFirstConnectOnly { get; private set; }
         public static ConfigEntry<KeyboardShortcut> FeedIntroSkipKey { get; private set; }
@@ -21,31 +27,6 @@ namespace HammerheadKamikaze
 
         public static void Initialize(ConfigFile config)
         {
-            BlastYieldKg = config.Bind(
-                "Warhead",
-                "BlastYieldKg",
-                400f,
-                new ConfigDescription(
-                    "Explosive yield of the integrated warhead in kg TNT equivalent. " +
-                    "Values > 200 kg produce a full Shockwave blast (~96 m shockwave radius and ~147 m fragmentation radius at 400 kg, comparable to a 500 kg bomb / cruise missile warhead).",
-                    new AcceptableValueRange<float>(25f, 5000f)));
-
-            WarheadMassKg = config.Bind(
-                "Warhead",
-                "WarheadMassKg",
-                350f,
-                new ConfigDescription(
-                    "Added mass of the integrated HE-400 warhead in kilograms.",
-                    new AcceptableValueRange<float>(10f, 2000f)));
-
-            WarheadCost = config.Bind(
-                "Warhead",
-                "WarheadCost",
-                0.4f,
-                new ConfigDescription(
-                    "Cost of the integrated warhead in millions of dollars (UnitConverter.ValueReading uses $M: 0.4 = $400k).",
-                    new AcceptableValueRange<float>(0f, 20f)));
-
             AllowRandomAiLoadout = config.Bind(
                 "AI",
                 "AllowRandomAiLoadout",
@@ -82,6 +63,12 @@ namespace HammerheadKamikaze
                 true,
                 "Show the simulated operator video-link feed (connect animation, scanline overlay, telemetry, reactive interference) when piloting any drone (Pilot.Category.Mechanical) in first-person view.");
 
+            CustomFlightHud = config.Bind(
+                "Presentation",
+                "CustomFlightHud",
+                true,
+                "Replace the vanilla flight HUD (heading tape, pitch ladder, speed, altitude, G, fuel, throttle, clocks) with the operator HUD while flying a drone in first-person view. Weapon panel, map and warnings stay vanilla. If false, the vanilla HUD is left untouched.");
+
             FeedIntro = config.Bind(
                 "Presentation",
                 "FeedIntro",
@@ -92,7 +79,7 @@ namespace HammerheadKamikaze
                 "Presentation",
                 "FeedIntroFirstConnectOnly",
                 true,
-                "Play the full intro only the first time you connect to a given drone. Switching back from an external camera shows a short 'LINK RESTORED' instead.");
+                "Play the intro only the first time you connect to a given drone. Switching back from an external camera restores the live feed instantly, without any intro.");
 
             FeedIntroSkipKey = config.Bind(
                 "Presentation",
@@ -111,6 +98,12 @@ namespace HammerheadKamikaze
                 "FeedTelemetry",
                 true,
                 "Show the live telemetry panel (endurance, range, relay link, structure, wind, threat) that is not shown on the vanilla HUD.");
+
+            FeedHudPlacement = config.Bind(
+                "Presentation",
+                "FeedHudPosition",
+                FeedHudPosition.Bottom,
+                "Screen edge where the operator telemetry panel (REC, link, range, relay, structure, wind) is docked. Change it if it covers part of your HUD layout.");
 
             FeedInterferenceSensitivity = config.Bind(
                 "Presentation",

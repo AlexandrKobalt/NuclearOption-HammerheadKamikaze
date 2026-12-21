@@ -1,4 +1,6 @@
+using System.Collections.Generic;
 using HammerheadKamikaze.Components;
+using HammerheadKamikaze.Content;
 using HarmonyLib;
 using NuclearOption.Networking;
 using UnityEngine;
@@ -15,9 +17,14 @@ namespace HammerheadKamikaze.Combat
         private static readonly AccessTools.FieldRef<Missile, float> BlastYieldField =
             AccessTools.FieldRefAccess<Missile, float>("blastYield");
 
-        private static MissileDefinition _referenceMissile;
-        private static float _referenceForYield = -1f;
-        private static bool _referenceLookupFailed;
+        private sealed class Reference
+        {
+            public MissileDefinition Missile;
+            public float ForYield = -1f;
+            public bool Failed;
+        }
+
+        private static readonly Dictionary<int, Reference> References = new Dictionary<int, Reference>();
 
         public static bool IsServer
         {
@@ -49,7 +56,7 @@ namespace HammerheadKamikaze.Combat
 
             try
             {
-                SpawnBlast(aircraft, position, normal, hitArmor, hitTerrain);
+                SpawnBlast(aircraft, warhead.Tier, position, normal, hitArmor, hitTerrain);
             }
             catch (System.Exception ex)
             {
@@ -60,9 +67,9 @@ namespace HammerheadKamikaze.Combat
             return true;
         }
 
-        private static void SpawnBlast(Aircraft aircraft, Vector3 position, Vector3 normal, bool hitArmor, bool hitTerrain)
+        private static void SpawnBlast(Aircraft aircraft, WarheadTier tier, Vector3 position, Vector3 normal, bool hitArmor, bool hitTerrain)
         {
-            MissileDefinition reference = GetReferenceMissile();
+            MissileDefinition reference = GetReferenceMissile(tier);
             if (reference == null)
             {
                 return;
@@ -76,7 +83,7 @@ namespace HammerheadKamikaze.Combat
             Missile blast = NetworkSceneSingleton<Spawner>.i.SpawnMissile(
                 reference, position, Quaternion.LookRotation(normal), Vector3.zero, null, aircraft);
 
-            BlastYieldField(blast) = ModConfig.BlastYieldKg.Value;
+            BlastYieldField(blast) = tier.YieldKg;
             blast.Arm();
             blast.Detonate(normal, hitArmor, hitTerrain);
         }
@@ -100,22 +107,23 @@ namespace HammerheadKamikaze.Combat
         /// Picks the conventional missile / bomb whose blast yield is closest to the configured one, on the same
         /// side of the 200 kg threshold (above it the explosion effect carries a Shockwave component).
         /// </summary>
-        private static MissileDefinition GetReferenceMissile()
+        private static MissileDefinition GetReferenceMissile(WarheadTier tier)
         {
-            float wanted = ModConfig.BlastYieldKg.Value;
-            if (_referenceMissile != null && Mathf.Approximately(_referenceForYield, wanted))
+            float wanted = tier.YieldKg;
+            if (!References.TryGetValue(tier.Index, out Reference reference))
             {
-                return _referenceMissile;
+                reference = new Reference();
+                References[tier.Index] = reference;
             }
 
-            if (_referenceLookupFailed && Mathf.Approximately(_referenceForYield, wanted))
+            if (Mathf.Approximately(reference.ForYield, wanted))
             {
-                return null;
+                return reference.Failed ? null : reference.Missile;
             }
 
-            _referenceForYield = wanted;
-            _referenceMissile = null;
-            _referenceLookupFailed = false;
+            reference.ForYield = wanted;
+            reference.Missile = null;
+            reference.Failed = false;
 
             bool wantShockwave = wanted > 200f;
             float bestDelta = float.MaxValue;
@@ -132,13 +140,20 @@ namespace HammerheadKamikaze.Combat
                     continue;
                 }
 
+                // A nuclear warhead takes the explosion effect of a vanilla tactical weapon, a conventional one never does.
                 WeaponInfo info = prefab.GetWeaponInfo();
-                if (info != null && info.nuclear)
+                bool referenceNuclear = info != null && info.nuclear;
+                float yield = prefab.GetYield();
+                if (referenceNuclear && tier.Nuclear)
+                {
+                    Plugin.Log.LogInfo($"Vanilla nuclear weapon: '{definition.jsonKey}', yield {yield} kg, strategic {info.strategic}.");
+                }
+
+                if (referenceNuclear != tier.Nuclear || (referenceNuclear && info.strategic))
                 {
                     continue;
                 }
 
-                float yield = prefab.GetYield();
                 if (yield <= 0f || (yield > 200f) != wantShockwave)
                 {
                     continue;
@@ -148,21 +163,21 @@ namespace HammerheadKamikaze.Combat
                 if (delta < bestDelta)
                 {
                     bestDelta = delta;
-                    _referenceMissile = definition;
+                    reference.Missile = definition;
                 }
             }
 
-            if (_referenceMissile == null)
+            if (reference.Missile == null)
             {
-                _referenceLookupFailed = true;
-                Plugin.Log.LogError($"No reference missile found for a {wanted} kg blast; warheads will not explode.");
+                reference.Failed = true;
+                Plugin.Log.LogError($"No reference missile found for a {wanted} kg blast ({tier.MountKey}); this warhead will not explode.");
             }
             else
             {
-                Plugin.Log.LogInfo($"Warhead blast reference: '{_referenceMissile.jsonKey}' (yield {_referenceMissile.unitPrefab.GetComponent<Missile>().GetYield()} kg, configured {wanted} kg).");
+                Plugin.Log.LogInfo($"Warhead blast reference for '{tier.MountKey}': '{reference.Missile.jsonKey}' (yield {reference.Missile.unitPrefab.GetComponent<Missile>().GetYield()} kg, configured {wanted} kg).");
             }
 
-            return _referenceMissile;
+            return reference.Missile;
         }
     }
 }

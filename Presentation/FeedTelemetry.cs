@@ -173,20 +173,7 @@ namespace HammerheadKamikaze.Presentation
             if (_baseTimer >= 2f)
             {
                 _baseTimer = 0f;
-                _base = null;
-                try
-                {
-                    if (_aircraft.NetworkHQ != null
-                        && _aircraft.NetworkHQ.TryGetNearestAirbase(_aircraft.transform.position, out Airbase found)
-                        && found != null)
-                    {
-                        _base = found;
-                    }
-                }
-                catch (Exception)
-                {
-                    _base = null;
-                }
+                _base = FindRelayBase();
 
                 HasBase = _base != null;
                 if (HasBase)
@@ -220,6 +207,53 @@ namespace HammerheadKamikaze.Presentation
 
             LineOfSightLostFor = HasLineOfSight ? 0f : LineOfSightLostFor + dt;
         }
+
+        /// <summary>
+        /// The nearest friendly airbase. The game's own <c>TryGetNearestAirbase</c> also demands a suitable runway and
+        /// reported nothing in practice; a relay needs no runway, so the airbases are scanned directly.
+        /// </summary>
+        private Airbase FindRelayBase()
+        {
+            Airbase best = null;
+            int total = 0;
+            int friendly = 0;
+            try
+            {
+                FactionHQ hq = _aircraft.NetworkHQ;
+                float bestDistance = float.MaxValue;
+                foreach (Airbase airbase in UnityEngine.Object.FindObjectsByType<Airbase>(FindObjectsSortMode.None))
+                {
+                    total++;
+                    if (airbase == null || airbase.disabled || (hq != null && airbase.CurrentHQ != hq))
+                    {
+                        continue;
+                    }
+
+                    friendly++;
+                    Vector3 position = airbase.center != null ? airbase.center.position : airbase.transform.position;
+                    float distance = (position - _aircraft.transform.position).sqrMagnitude;
+                    if (distance < bestDistance)
+                    {
+                        bestDistance = distance;
+                        best = airbase;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Plugin.Log.LogWarning($"Relay base search failed: {ex.Message}");
+            }
+
+            if (!_relayLogged)
+            {
+                _relayLogged = true;
+                Plugin.Log.LogInfo($"Relay base search: {total} airbases in the scene, {friendly} friendly to this drone, chosen '{(best != null ? best.name : "none")}'.");
+            }
+
+            return best;
+        }
+
+        private bool _relayLogged;
 
         private void UpdateMisc()
         {
