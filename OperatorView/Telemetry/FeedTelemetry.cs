@@ -12,25 +12,25 @@ namespace HammerheadKamikaze.OperatorView.Telemetry
     /// </summary>
     internal sealed class FeedTelemetry
     {
+        // Radio altitude above which the drone counts as flying, metres.
+        private const float AirborneAltitude = 3f;
+
         private readonly Aircraft _aircraft;
 
-        private float _fuelSampleTimer;
-        private float _fuelPrevQuantity;
-        private float _burnRate;
-        private float _smoothedSpeed;
+        private readonly FuelFlowMeter _fuelFlow;
+        private float _groundSpeed;
 
         private float _baseTimer;
         private float _losTimer;
         private Airbase _base;
 
-        private Vector3 _lastPosition;
+        private GlobalPosition _lastPosition;
 
         public FeedTelemetry(Aircraft aircraft)
         {
             _aircraft = aircraft;
-            _fuelPrevQuantity = SafeFuelQuantity();
-            _lastPosition = aircraft.transform.position;
-            _smoothedSpeed = Mathf.Max(aircraft.speed, 0f);
+            _fuelFlow = FuelFlowMeter.Watched = new FuelFlowMeter(aircraft);
+            _lastPosition = aircraft.GlobalPosition();
             _baseTimer = 99f;
             _losTimer = 99f;
         }
@@ -38,9 +38,9 @@ namespace HammerheadKamikaze.OperatorView.Telemetry
         // ---- values refreshed by Update ----
 
         public float FuelFraction { get; private set; }
-        /// <summary>Seconds of flight left at the current burn rate; negative if unknown.</summary>
+        /// <summary>Seconds the fuel lasts at the current fuel flow; negative if unknown.</summary>
         public float EnduranceSeconds { get; private set; } = -1f;
-        /// <summary>Metres that can still be flown at the current speed; negative if unknown.</summary>
+        /// <summary>Metres over the ground the fuel lasts at the current fuel flow and ground speed; negative if unknown or not flying.</summary>
         public float RangeMeters { get; private set; } = -1f;
         public bool Bingo { get; private set; }
 
@@ -78,14 +78,13 @@ namespace HammerheadKamikaze.OperatorView.Telemetry
 
             FlightTime += dt;
 
-            Vector3 position = _aircraft.transform.position;
-            DistanceFlown += Vector3.Distance(position, _lastPosition);
+            // Global positions: the world is re-centred now and then, and transform positions jump with it.
+            GlobalPosition position = _aircraft.GlobalPosition();
+            DistanceFlown += (position - _lastPosition).magnitude;
             _lastPosition = position;
 
-            _smoothedSpeed = Mathf.Lerp(_smoothedSpeed, Mathf.Max(_aircraft.speed, 0f), 1f - Mathf.Exp(-dt * 0.5f));
-
             UpdateMotion();
-            UpdateFuel(dt);
+            UpdateFuel();
             UpdateRelay(dt);
             UpdateMisc();
         }
@@ -127,43 +126,27 @@ namespace HammerheadKamikaze.OperatorView.Telemetry
                 : 0f;
         }
 
-        private void UpdateFuel(float dt)
+        private void UpdateFuel()
         {
             FuelFraction = Mathf.Clamp01(_aircraft.GetFuelLevel());
 
-            _fuelSampleTimer += dt;
-            if (_fuelSampleTimer >= 1f)
-            {
-                float quantity = SafeFuelQuantity();
-                float burned = (_fuelPrevQuantity - quantity) / _fuelSampleTimer;
-                _fuelPrevQuantity = quantity;
-                _fuelSampleTimer = 0f;
-
-                // Negative means refuelling; ignore. Smooth so throttle changes do not make the number jump.
-                if (burned >= 0f)
-                {
-                    _burnRate = _burnRate <= 0f ? burned : Mathf.Lerp(_burnRate, burned, 0.25f);
-                }
-            }
+            Rigidbody body = _aircraft.CockpitRB();
+            Vector3 velocity = body != null ? body.linearVelocity : Vector3.zero;
+            velocity.y = 0f;
+            _groundSpeed = velocity.magnitude;
 
             float fuelLeft = SafeFuelQuantity();
-            if (_burnRate > 1e-5f && fuelLeft > 0f)
-            {
-                EnduranceSeconds = fuelLeft / _burnRate;
-                RangeMeters = EnduranceSeconds * _smoothedSpeed;
-            }
-            else
-            {
-                EnduranceSeconds = -1f;
-                RangeMeters = -1f;
-            }
+            EnduranceSeconds = _fuelFlow.PerSecond > 1e-5f && fuelLeft > 0f ? fuelLeft / _fuelFlow.PerSecond : -1f;
+
+            // On the ground there is no range to speak of.
+            bool flying = _aircraft.radarAlt > AirborneAltitude;
+            RangeMeters = flying && EnduranceSeconds > 0f ? EnduranceSeconds * _groundSpeed : -1f;
 
             // Bingo: not enough fuel to fly back to the relay base with a 25% reserve.
             Bingo = false;
-            if (HasBase && EnduranceSeconds > 0f && _smoothedSpeed > 15f)
+            if (flying && HasBase && EnduranceSeconds > 0f && _groundSpeed > 15f)
             {
-                float timeHome = BaseDistance / _smoothedSpeed;
-                Bingo = EnduranceSeconds < timeHome * 1.25f;
+                Bingo = EnduranceSeconds < BaseDistance / _groundSpeed * 1.25f;
             }
         }
 
@@ -217,6 +200,7 @@ namespace HammerheadKamikaze.OperatorView.Telemetry
             Airbase best = null;
             int total = 0;
             int friendly = 0;
+            var seen = new System.Text.StringBuilder();
             try
             {
                 FactionHQ hq = _aircraft.NetworkHQ;
@@ -224,6 +208,13 @@ namespace HammerheadKamikaze.OperatorView.Telemetry
                 foreach (Airbase airbase in UnityEngine.Object.FindObjectsByType<Airbase>(FindObjectsSortMode.None))
                 {
                     total++;
+                    if (!_relayLogged && airbase != null)
+                    {
+                        seen.Append(' ').Append(airbase.name).Append('=')
+                            .Append(airbase.CurrentHQ != null ? airbase.CurrentHQ.faction.factionName : "no faction")
+                            .Append(airbase.disabled ? " (disabled);" : ";");
+                    }
+
                     if (airbase == null || airbase.disabled || (hq != null && airbase.CurrentHQ != hq))
                     {
                         continue;
@@ -247,7 +238,7 @@ namespace HammerheadKamikaze.OperatorView.Telemetry
             if (!_relayLogged)
             {
                 _relayLogged = true;
-                Plugin.Log.LogInfo($"Relay base search: {total} airbases in the scene, {friendly} friendly to this drone, chosen '{(best != null ? best.name : "none")}'.");
+                Plugin.Log.LogInfo($"Relay base search: {total} airbases in the scene, {friendly} friendly to this drone, chosen '{(best != null ? best.name : "none")}'. Drone faction: {(_aircraft.NetworkHQ != null ? _aircraft.NetworkHQ.faction.factionName : "none")}. Airbases:{seen}");
             }
 
             return best;

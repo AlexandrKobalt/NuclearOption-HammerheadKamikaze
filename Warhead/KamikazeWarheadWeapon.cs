@@ -25,6 +25,10 @@ namespace HammerheadKamikaze.Warhead
 
         public bool IsArmed { get; private set; }
         public bool HasDetonated { get; private set; }
+        /// <summary>A remote client saw the impact and asked the server to detonate.</summary>
+        public bool DetonationRequested { get; private set; }
+        /// <summary>The drone had already been shot down when the warhead went off.</summary>
+        public bool DetonatedAfterLoss { get; private set; }
 
         /// <summary>
         /// The hardpoint set holding the warhead may have several hardpoints (a symmetric pair), and the game spawns
@@ -105,6 +109,8 @@ namespace HammerheadKamikaze.Warhead
             ammo = IsPrimary ? 1 : 0;
             IsArmed = false;
             HasDetonated = false;
+            DetonationRequested = false;
+            DetonatedAfterLoss = false;
 
             if (IsPrimary)
             {
@@ -149,8 +155,15 @@ namespace HammerheadKamikaze.Warhead
             SetArmed(!IsArmed);
         }
 
+        public void MarkDetonationRequested()
+        {
+            DetonationRequested = true;
+            DetonatedAfterLoss = attachedUnit != null && attachedUnit.disabled;
+        }
+
         public void MarkDetonated()
         {
+            DetonatedAfterLoss = attachedUnit != null && attachedUnit.disabled;
             HasDetonated = true;
             IsArmed = false;
             ammo = 0;

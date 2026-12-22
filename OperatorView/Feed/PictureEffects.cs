@@ -95,7 +95,11 @@ namespace HammerheadKamikaze.OperatorView.Feed
 
             _frame = UiFactory.Group("Frame", root);
             _frame.alpha = 0f;
-            BuildBrackets(_frame.transform);
+            // The corner brackets belong to the operator HUD, not to the picture: with the vanilla HUD nothing of ours is drawn on it.
+            if (ModConfig.CustomFlightHud.Value)
+            {
+                BuildBrackets(_frame.transform);
+            }
         }
 
         /// <summary>
@@ -148,20 +152,6 @@ namespace HammerheadKamikaze.OperatorView.Feed
             {
                 _dropout.color = new Color(0f, 0f, 0f, Mathf.Lerp(0.15f, 0.6f, level));
             }
-        }
-
-        /// <summary>The link is gone: the UI layer goes (the game hides its HUD anyway), the camera image breaks up and fades.</summary>
-        public void ShowLinkLost(float fade)
-        {
-            if (_layer.Root != null && _layer.Root.gameObject.activeSelf)
-            {
-                _layer.Root.gameObject.SetActive(false);
-            }
-
-            _volume.weight = fade;
-            _chromaticAberration.intensity.value = 1f;
-            _lensDistortion.intensity.value = -0.4f;
-            _filmGrain.intensity.value = 1f;
         }
 
         public void Destroy()

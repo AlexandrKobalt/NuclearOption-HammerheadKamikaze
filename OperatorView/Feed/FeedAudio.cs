@@ -10,6 +10,7 @@ namespace HammerheadKamikaze.OperatorView.Feed
     internal static class FeedAudio
     {
         private static AudioClip _testTone;
+        private static AudioClip _noSignal;
         private static AudioClip _blip;
         private static AudioClip _powerOn;
         private static AudioClip _crackle;
@@ -25,6 +26,18 @@ namespace HammerheadKamikaze.OperatorView.Feed
             }
 
             Play(_testTone);
+        }
+
+        /// <summary>The same tone, cut short: the card that appears when the signal is gone.</summary>
+        public static void PlayNoSignal()
+        {
+            if (_noSignal == null)
+            {
+                _noSignal = ProceduralAudio.Build("HK_NoSignal", 0.7f, (t, i, n) =>
+                    Mathf.Sin(2f * Mathf.PI * 1000f * t) * 0.14f * ProceduralAudio.EdgeFade(i, n, 0.03f));
+            }
+
+            Play(_noSignal);
         }
 
         /// <summary>Short console "tick" printed with each boot line.</summary>

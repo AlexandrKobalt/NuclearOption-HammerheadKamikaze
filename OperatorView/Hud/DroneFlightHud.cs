@@ -1,98 +1,57 @@
-using System.Globalization;
+using HammerheadKamikaze.OperatorView.Hud.Panels;
 using HammerheadKamikaze.OperatorView.Telemetry;
 using HammerheadKamikaze.OperatorView.Ui;
-using TMPro;
 using UnityEngine;
-using UnityEngine.UI;
 
 namespace HammerheadKamikaze.OperatorView.Hud
 {
     /// <summary>
     /// The operator's own flight HUD, drawn instead of the vanilla one (see <see cref="VanillaHud"/>), in the style of a
-    /// real sensor-feed overlay: thin lines, small monospaced text, information blocks in the corners, a speed tape on the
-    /// left and an altitude tape on the right, a heading scale at the bottom, a bracketed reticle on the nose with a
-    /// light pitch ladder and a flight-path marker. Numbers come from the same sources as the vanilla instruments and
-    /// follow the player's unit setting.
+    /// sensor-feed overlay. This class only owns the panels; each one in <c>Panels/</c> builds and updates its own part.
+    /// The layout keeps out of the corners, where the game's event feed, countermeasures, minimap and damage
+    /// silhouette stay on screen. Numbers follow the player's unit setting.
     /// </summary>
     internal sealed class DroneFlightHud
     {
-        // tapes
-        private const float TapeLength = 340f;
-        private const float TapeX = 400f;
-
-        // reticle and ladder
-        private const float ReticleBracket = 36f;
-        private const float ReticleArmInner = 46f;
-        private const float ReticleArmOuter = 104f;
-        private const int LadderStep = 10;
-        private const int LadderMax = 30;
-        private const float LadderHalfGap = 130f;
-        private const float LadderLength = 56f;
-        private const float HorizonLength = 150f;
-
-        private sealed class LadderLine
-        {
-            public int Pitch;
-            public RectTransform Root;
-        }
+        private const float RefreshInterval = 0.1f;
 
         private readonly Aircraft _aircraft;
-        private readonly FeedTelemetry _telemetry;
         private readonly RectTransform _root;
-        private readonly bool _metric;
-        private readonly string _unitLabel;
+        private readonly HudPanel[] _panels;
+        private float _refreshTimer;
 
-        private HudTape _speedTape;
-        private HudTape _altitudeTape;
-        private HudTape _headingTape;
-        private TextMeshProUGUI _speedBox;
-        private TextMeshProUGUI _altitudeBox;
-        private TextMeshProUGUI _headingText;
-
-        private RectTransform _reticle;
-        private RectTransform _ladder;
-        private LadderLine[] _lines;
-        private RectTransform _fpv;
-        private float _roll;
-
-        private TextMeshProUGUI _topLeft;
-        private TextMeshProUGUI _modeBox;
-        private TextMeshProUGUI _linkText;
-        private TextMeshProUGUI _topRight;
-        private TextMeshProUGUI _leftLabels;
-        private TextMeshProUGUI _leftValues;
-        private TextMeshProUGUI _rightLabels;
-        private TextMeshProUGUI _rightValues;
-        private TextMeshProUGUI _speedNotes;
-        private TextMeshProUGUI _speedNoteValues;
-        private TextMeshProUGUI _altitudeNotes;
-        private TextMeshProUGUI _altitudeNoteValues;
-
-        private static Texture2D _ring;
-
-        private float _textTimer;
-        private float _maxG = 1f;
-
-        public DroneFlightHud(Transform parent, Aircraft aircraft, FeedTelemetry telemetry)
+        public DroneFlightHud(Transform parent, Aircraft aircraft, FeedTelemetry telemetry, FeedInterference interference)
         {
             _aircraft = aircraft;
-            _telemetry = telemetry;
-            _metric = PlayerSettings.unitSystem == PlayerSettings.UnitSystem.Metric;
 
-            string name = aircraft.definition != null && !string.IsNullOrEmpty(aircraft.definition.unitName) ? aircraft.definition.unitName : "DRONE";
-            _unitLabel = name.Split(' ')[0].ToUpperInvariant();
-
-            GameObject rootObject = new GameObject("FlightHud");
-            rootObject.transform.SetParent(parent, false);
-            _root = rootObject.AddComponent<RectTransform>();
+            _root = UiFactory.Rect("FlightHud", parent);
             UiFactory.Stretch(_root);
 
-            BuildTapes();
-            BuildReticle();
-            BuildLadder();
-            BuildFlightPathMarker();
-            BuildCornerBlocks();
-            RefreshTexts();
+            try
+            {
+                _panels = new HudPanel[]
+                {
+                    new AimSymbology(_root, aircraft),
+                    new HeadingPanel(_root, aircraft),
+                    new SpeedPanel(_root, aircraft, telemetry),
+                    new AltitudePanel(_root, aircraft),
+                    new IdentPanel(_root, aircraft, telemetry),
+                    new LinkPanel(_root, telemetry, interference),
+                    new FuelPanel(_root, aircraft, telemetry),
+                    new WarheadPanel(_root, aircraft),
+                    new AirframePanel(_root, telemetry),
+                    new PositionPanel(_root, aircraft),
+                    new AlertPanel(_root, telemetry, interference)
+                };
+
+                RefreshPanels();
+            }
+            catch
+            {
+                // Leave nothing half-built on screen; the caller brings the vanilla HUD back.
+                Destroy();
+                throw;
+            }
         }
 
         public void Destroy()
@@ -103,207 +62,6 @@ namespace HammerheadKamikaze.OperatorView.Hud
             }
         }
 
-        // ------------------------------------------------------------------ build
-
-        private void BuildTapes()
-        {
-            // Speed on the left, altitude on the right; the value sits in a boxed index at the middle of the tape.
-            float speedPixels = _metric ? 1.2f : 2f;
-            float speedMajor = _metric ? 50f : 20f;
-            float speedMinor = _metric ? 10f : 5f;
-            _speedTape = new HudTape(_root, "SpeedTape", false, TapeLength, 110f, speedPixels, speedMajor, speedMinor, 1);
-            _speedTape.Root.anchoredPosition = new Vector2(-TapeX, 0f);
-            _speedBox = BuildIndexBox(_root, new Vector2(-TapeX - 8f, 0f), "<");
-
-            float altitudePixels = _metric ? 0.6f : 0.2f;
-            float altitudeMajor = _metric ? 100f : 200f;
-            float altitudeMinor = _metric ? 20f : 50f;
-            _altitudeTape = new HudTape(_root, "AltitudeTape", false, TapeLength, 110f, altitudePixels, altitudeMajor, altitudeMinor, -1);
-            _altitudeTape.Root.anchoredPosition = new Vector2(TapeX, 0f);
-            _altitudeBox = BuildIndexBox(_root, new Vector2(TapeX + 8f, 0f), ">");
-
-            // Heading scale at the bottom with a caret and the numeric heading under it.
-            _headingTape = new HudTape(_root, "HeadingTape", true, 560f, 46f, 8f, 10f, 5f, 0);
-            _headingTape.Root.anchorMin = _headingTape.Root.anchorMax = new Vector2(0.5f, 0f);
-            _headingTape.Root.pivot = new Vector2(0.5f, 0f);
-            _headingTape.Root.anchoredPosition = new Vector2(0f, 74f);
-
-            TextMeshProUGUI caret = UiFactory.Text(_root, TextAlignmentOptions.Top, 20f, HudStyle.Ink);
-            UiFactory.Place(caret.rectTransform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 76f), new Vector2(40f, 22f), new Vector2(0.5f, 1f));
-            caret.text = "^";
-
-            _headingText = UiFactory.Text(_root, TextAlignmentOptions.Top, HudStyle.FontSize, HudStyle.Ink);
-            UiFactory.Place(_headingText.rectTransform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 52f), new Vector2(160f, 28f), new Vector2(0.5f, 1f));
-
-            // Notes under the tapes: Mach / AoA / G under the speed, radar altitude / climb / time to ground under the altitude.
-            BuildTwoColumns("SpeedNotes", new Vector2(-TapeX, -TapeLength / 2f - 14f), new Vector2(300f, 120f), out _speedNotes, out _speedNoteValues);
-            BuildTwoColumns("AltitudeNotes", new Vector2(TapeX, -TapeLength / 2f - 14f), new Vector2(300f, 120f), out _altitudeNotes, out _altitudeNoteValues);
-        }
-
-        /// <summary>The boxed current value of a tape: dark plate, thin frame, a pointer character on the side facing the centre.</summary>
-        private TextMeshProUGUI BuildIndexBox(Transform parent, Vector2 position, string pointer)
-        {
-            RectTransform box = UiFactory.Rect("IndexBox", parent);
-            box.anchorMin = box.anchorMax = new Vector2(0.5f, 0.5f);
-            box.sizeDelta = new Vector2(96f, 30f);
-            box.anchoredPosition = position;
-
-            Image plate = UiFactory.Image("Plate", box, new Color(0f, 0.05f, 0.02f, 0.85f));
-            UiFactory.Stretch(plate.rectTransform);
-            AddFrame(box, HudStyle.Ink);
-
-            TextMeshProUGUI value = UiFactory.Text(box, TextAlignmentOptions.Center, HudStyle.FontSize, HudStyle.Ink);
-            UiFactory.Stretch(value.rectTransform);
-
-            TextMeshProUGUI mark = UiFactory.Text(box, TextAlignmentOptions.Center, HudStyle.FontSize, HudStyle.Ink);
-            bool left = pointer == "<";
-            UiFactory.Place(mark.rectTransform, new Vector2(left ? 1f : 0f, 0.5f), new Vector2(left ? 1f : 0f, 0.5f), new Vector2(left ? 4f : -4f, 0f), new Vector2(20f, 28f), new Vector2(left ? 0f : 1f, 0.5f));
-            mark.text = left ? ">" : "<";
-            return value;
-        }
-
-        private static void AddFrame(Transform parent, Color color)
-        {
-            const float t = 1.5f;
-            Image top = UiFactory.Image("FrameTop", parent, color);
-            UiFactory.Place(top.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), Vector2.zero, new Vector2(0f, t), new Vector2(0.5f, 1f));
-            Image bottom = UiFactory.Image("FrameBottom", parent, color);
-            UiFactory.Place(bottom.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 0f), Vector2.zero, new Vector2(0f, t), new Vector2(0.5f, 0f));
-            Image left = UiFactory.Image("FrameLeft", parent, color);
-            UiFactory.Place(left.rectTransform, new Vector2(0f, 0f), new Vector2(0f, 1f), Vector2.zero, new Vector2(t, 0f), new Vector2(0f, 0.5f));
-            Image right = UiFactory.Image("FrameRight", parent, color);
-            UiFactory.Place(right.rectTransform, new Vector2(1f, 0f), new Vector2(1f, 1f), Vector2.zero, new Vector2(t, 0f), new Vector2(1f, 0.5f));
-        }
-
-        private void BuildReticle()
-        {
-            _reticle = UiFactory.Rect("Reticle", _root);
-            _reticle.anchorMin = _reticle.anchorMax = new Vector2(0.5f, 0.5f);
-            _reticle.sizeDelta = Vector2.zero;
-
-            // Four arms with a gap in the middle.
-            float arm = ReticleArmOuter - ReticleArmInner;
-            float mid = (ReticleArmOuter + ReticleArmInner) * 0.5f;
-            AddBar(_reticle, "ArmL", new Vector2(-mid, 0f), new Vector2(arm, HudStyle.LineWidth));
-            AddBar(_reticle, "ArmR", new Vector2(mid, 0f), new Vector2(arm, HudStyle.LineWidth));
-            AddBar(_reticle, "ArmU", new Vector2(0f, mid), new Vector2(HudStyle.LineWidth, arm));
-            AddBar(_reticle, "ArmD", new Vector2(0f, -mid), new Vector2(HudStyle.LineWidth, arm));
-
-            // Corner brackets of the targeting square.
-            const float leg = 16f;
-            for (int corner = 0; corner < 4; corner++)
-            {
-                float sx = (corner & 1) == 0 ? -1f : 1f;
-                float sy = (corner & 2) == 0 ? -1f : 1f;
-                AddBar(_reticle, "BracketH" + corner, new Vector2(sx * (ReticleBracket - leg / 2f), sy * ReticleBracket), new Vector2(leg, HudStyle.LineWidth));
-                AddBar(_reticle, "BracketV" + corner, new Vector2(sx * ReticleBracket, sy * (ReticleBracket - leg / 2f)), new Vector2(HudStyle.LineWidth, leg));
-            }
-        }
-
-        private void BuildLadder()
-        {
-            _ladder = UiFactory.Rect("Ladder", _root);
-            _ladder.anchorMin = _ladder.anchorMax = new Vector2(0.5f, 0.5f);
-            _ladder.sizeDelta = Vector2.zero;
-
-            int count = LadderMax / LadderStep * 2 + 1;
-            _lines = new LadderLine[count];
-            for (int i = 0; i < count; i++)
-            {
-                _lines[i] = BuildLadderLine((i - LadderMax / LadderStep) * LadderStep);
-            }
-        }
-
-        private LadderLine BuildLadderLine(int pitch)
-        {
-            bool horizon = pitch == 0;
-            float length = horizon ? HorizonLength : LadderLength;
-            Color color = pitch < 0 ? HudStyle.Faint : HudStyle.Ink;
-
-            LadderLine line = new LadderLine { Pitch = pitch, Root = UiFactory.Rect("Pitch" + pitch, _ladder) };
-            line.Root.anchorMin = line.Root.anchorMax = new Vector2(0.5f, 0.5f);
-            line.Root.sizeDelta = Vector2.zero;
-
-            float center = LadderHalfGap + length / 2f;
-            AddBar(line.Root, "L", new Vector2(-center, 0f), new Vector2(length, HudStyle.LineWidth), color);
-            AddBar(line.Root, "R", new Vector2(center, 0f), new Vector2(length, HudStyle.LineWidth), color);
-
-            if (horizon)
-            {
-                return line;
-            }
-
-            // End ticks point towards the horizon.
-            float tickY = pitch > 0 ? -6f : 6f;
-            AddBar(line.Root, "LT", new Vector2(-LadderHalfGap - length, tickY), new Vector2(HudStyle.LineWidth, 12f), color);
-            AddBar(line.Root, "RT", new Vector2(LadderHalfGap + length, tickY), new Vector2(HudStyle.LineWidth, 12f), color);
-
-            TextMeshProUGUI leftLabel = UiFactory.Text(line.Root, TextAlignmentOptions.Right, 18f, color);
-            UiFactory.Place(leftLabel.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-LadderHalfGap - length - 10f, 0f), new Vector2(50f, 24f), new Vector2(1f, 0.5f));
-            leftLabel.text = Mathf.Abs(pitch).ToString();
-            TextMeshProUGUI rightLabel = UiFactory.Text(line.Root, TextAlignmentOptions.Left, 18f, color);
-            UiFactory.Place(rightLabel.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(LadderHalfGap + length + 10f, 0f), new Vector2(50f, 24f), new Vector2(0f, 0.5f));
-            rightLabel.text = Mathf.Abs(pitch).ToString();
-            return line;
-        }
-
-        private void BuildFlightPathMarker()
-        {
-            _fpv = UiFactory.Rect("FlightPath", _root);
-            _fpv.anchorMin = _fpv.anchorMax = new Vector2(0.5f, 0.5f);
-            _fpv.sizeDelta = Vector2.zero;
-
-            RawImage ring = UiFactory.RawImage("Ring", _fpv, HudStyle.Ink);
-            ring.texture = GetRing();
-            UiFactory.Place(ring.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(26f, 26f));
-
-            AddBar(_fpv, "WingL", new Vector2(-24f, 0f), new Vector2(20f, HudStyle.LineWidth));
-            AddBar(_fpv, "WingR", new Vector2(24f, 0f), new Vector2(20f, HudStyle.LineWidth));
-            AddBar(_fpv, "Fin", new Vector2(0f, 21f), new Vector2(HudStyle.LineWidth, 14f));
-        }
-
-        private void BuildCornerBlocks()
-        {
-            // Top left: clocks and the recording lamp. Starts below the game's own chat line.
-            _topLeft = UiFactory.Text(_root, TextAlignmentOptions.TopLeft, HudStyle.FontSize, HudStyle.Ink);
-            UiFactory.Place(_topLeft.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(48f, -64f), new Vector2(360f, 110f), new Vector2(0f, 1f));
-
-            // Top centre: inverted mode plate and the link line under it.
-            RectTransform plate = UiFactory.Rect("ModePlate", _root);
-            UiFactory.Place(plate, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -44f), new Vector2(120f, 30f), new Vector2(0.5f, 1f));
-            Image plateImage = plate.gameObject.AddComponent<Image>();
-            plateImage.color = new Color(0.78f, 1f, 0.82f, 0.92f);
-            plateImage.raycastTarget = false;
-            _modeBox = UiFactory.Text(plate, TextAlignmentOptions.Center, HudStyle.FontSize, new Color(0.02f, 0.08f, 0.03f, 1f));
-            UiFactory.Stretch(_modeBox.rectTransform);
-
-            _linkText = UiFactory.Text(_root, TextAlignmentOptions.Top, 20f, HudStyle.Ink);
-            UiFactory.Place(_linkText.rectTransform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -80f), new Vector2(420f, 28f), new Vector2(0.5f, 1f));
-
-            // Top right: position. Kept left of the vanilla weapon panel.
-            _topRight = UiFactory.Text(_root, TextAlignmentOptions.TopRight, HudStyle.FontSize, HudStyle.Ink);
-            UiFactory.Place(_topRight.rectTransform, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-330f, -64f), new Vector2(360f, 110f), new Vector2(1f, 1f));
-
-            // Bottom blocks sit beside the vanilla map (left) and damage silhouette (right).
-            BuildTwoColumns("AircraftBlock", new Vector2(300f, 48f), new Vector2(270f, 150f), out _leftLabels, out _leftValues, new Vector2(0f, 0f), new Vector2(0f, 0f));
-            BuildTwoColumns("SystemBlock", new Vector2(-330f, 48f), new Vector2(300f, 150f), out _rightLabels, out _rightValues, new Vector2(1f, 0f), new Vector2(1f, 0f));
-        }
-
-        /// <summary>Rows with the labels on the left and the values on the right.</summary>
-        private void BuildTwoColumns(string name, Vector2 position, Vector2 size, out TextMeshProUGUI labels, out TextMeshProUGUI values, Vector2? anchor = null, Vector2? pivot = null)
-        {
-            RectTransform block = UiFactory.Rect(name, _root);
-            Vector2 anchorValue = anchor ?? new Vector2(0.5f, 0.5f);
-            UiFactory.Place(block, anchorValue, anchorValue, position, size, pivot ?? new Vector2(0.5f, 1f));
-
-            labels = UiFactory.Text(block, TextAlignmentOptions.TopLeft, HudStyle.FontSize, HudStyle.Ink);
-            UiFactory.Stretch(labels.rectTransform);
-            values = UiFactory.Text(block, TextAlignmentOptions.TopRight, HudStyle.FontSize, HudStyle.Ink);
-            UiFactory.Stretch(values.rectTransform);
-        }
-
-        // ------------------------------------------------------------------ update
-
         public void Update(float dt)
         {
             if (_aircraft == null || _root == null)
@@ -311,290 +69,25 @@ namespace HammerheadKamikaze.OperatorView.Hud
                 return;
             }
 
-            CameraStateManager cameraManager = SceneSingleton<CameraStateManager>.i;
-            Camera camera = cameraManager != null ? cameraManager.mainCamera : null;
-
-            float speedFactor = _metric ? 3.6f : 1.94384f;
-            float altitudeFactor = _metric ? 1f : 3.28084f;
-            _speedTape.Update(_aircraft.speed * speedFactor, FormatNumber);
-            _altitudeTape.Update(_aircraft.transform.position.GlobalY() * altitudeFactor, FormatNumber);
-            _headingTape.Update(Heading(), FormatHeading);
-
-            if (camera != null)
+            foreach (HudPanel panel in _panels)
             {
-                UpdateLadder(camera);
+                panel.Update();
             }
 
-            _textTimer += dt;
-            if (_textTimer >= 0.1f)
+            _refreshTimer += dt;
+            if (_refreshTimer >= RefreshInterval)
             {
-                _textTimer = 0f;
-                RefreshTexts();
+                _refreshTimer = 0f;
+                RefreshPanels();
             }
         }
 
-        private float Heading()
+        private void RefreshPanels()
         {
-            return _aircraft.transform.eulerAngles.y;
-        }
-
-        private static string FormatNumber(float value)
-        {
-            return Mathf.RoundToInt(value).ToString(CultureInfo.InvariantCulture);
-        }
-
-        private static string FormatHeading(float degrees)
-        {
-            int wrapped = Mathf.RoundToInt(Mathf.Repeat(degrees, 360f)) % 360;
-            return wrapped == 0 ? "N" : wrapped.ToString("000");
-        }
-
-        private void UpdateLadder(Camera camera)
-        {
-            Transform cockpit = _aircraft.cockpit != null ? _aircraft.cockpit.transform : _aircraft.transform;
-            Vector3 origin = camera.transform.position;
-            Vector3 forward = cockpit.forward;
-            float scale = FeedStyle.PixelsPerUnit();
-            Vector2 screenCenter = new Vector2(Screen.width * 0.5f, Screen.height * 0.5f);
-
-            // The reticle and the ladder follow the nose direction on the screen.
-            Vector3 nose = camera.WorldToScreenPoint(origin + forward * 1000f);
-            bool noseVisible = nose.z > 0f;
-            _reticle.gameObject.SetActive(noseVisible);
-            _ladder.gameObject.SetActive(noseVisible);
-            if (noseVisible)
+            foreach (HudPanel panel in _panels)
             {
-                Vector2 nosePosition = ((Vector2)nose - screenCenter) / scale;
-                _reticle.anchoredPosition = nosePosition;
-                _ladder.anchoredPosition = nosePosition;
-
-                // The screen direction of "up in the world" gives the roll of the ladder.
-                Vector3 up = camera.WorldToScreenPoint(origin + forward * 100f + Vector3.up * 5f) - camera.WorldToScreenPoint(origin + forward * 100f);
-                if (new Vector2(up.x, up.y).sqrMagnitude > 0.01f)
-                {
-                    _roll = Mathf.Atan2(-up.x, up.y) * Mathf.Rad2Deg;
-                }
-
-                _ladder.localEulerAngles = new Vector3(0f, 0f, _roll);
-
-                float nosePitch = Mathf.Asin(Mathf.Clamp(forward.y, -1f, 1f)) * Mathf.Rad2Deg;
-                float focal = Screen.height * 0.5f / Mathf.Tan(camera.fieldOfView * 0.5f * Mathf.Deg2Rad) / scale;
-                float limit = Screen.height / scale;
-
-                foreach (LadderLine line in _lines)
-                {
-                    float delta = line.Pitch - nosePitch;
-                    bool show = Mathf.Abs(delta) < 75f;
-                    float y = show ? Mathf.Tan(delta * Mathf.Deg2Rad) * focal : 0f;
-                    show &= Mathf.Abs(y) < limit;
-                    if (line.Root.gameObject.activeSelf != show)
-                    {
-                        line.Root.gameObject.SetActive(show);
-                    }
-
-                    if (show)
-                    {
-                        line.Root.anchoredPosition = new Vector2(0f, y);
-                    }
-                }
+                panel.Refresh();
             }
-
-            // Flight-path marker: where the drone is actually going.
-            Rigidbody body = _aircraft.CockpitRB();
-            Vector3 velocity = body != null ? body.linearVelocity : Vector3.zero;
-            bool moving = velocity.sqrMagnitude > 64f;
-            Vector3 path = moving ? camera.WorldToScreenPoint(origin + velocity.normalized * 1000f) : Vector3.zero;
-            bool pathVisible = moving && path.z > 0f;
-            _fpv.gameObject.SetActive(pathVisible);
-            if (pathVisible)
-            {
-                _fpv.anchoredPosition = ((Vector2)path - screenCenter) / scale;
-                _fpv.localEulerAngles = new Vector3(0f, 0f, _roll);
-            }
-        }
-
-        private void RefreshTexts()
-        {
-            if (_aircraft == null)
-            {
-                return;
-            }
-
-            float speed = _aircraft.speed;
-            float altitude = _aircraft.GlobalPosition().y;
-            float mach = speed / Mathf.Max(LevelInfo.GetSpeedOfSound(altitude), 1f);
-
-            float aoa = 0f;
-            if (_aircraft.cockpit != null && _aircraft.cockpit.rb != null)
-            {
-                Vector3 local = _aircraft.cockpit.transform.InverseTransformDirection(_aircraft.cockpit.rb.linearVelocity);
-                aoa = Mathf.Atan2(local.y, local.z) * -Mathf.Rad2Deg;
-            }
-
-            float g = _telemetry != null ? _telemetry.GLoad : 1f;
-            _maxG = Mathf.Max(_maxG, g);
-
-            Rigidbody body = _aircraft.CockpitRB();
-            float climb = body != null ? body.linearVelocity.y : 0f;
-            float radar = _aircraft.radarAlt;
-
-            // Boxed tape values.
-            _speedBox.text = Mathf.RoundToInt(speed * (_metric ? 3.6f : 1.94384f)).ToString(CultureInfo.InvariantCulture);
-            _altitudeBox.text = Mathf.RoundToInt(altitude * (_metric ? 1f : 3.28084f)).ToString(CultureInfo.InvariantCulture);
-            _headingText.text = (Mathf.RoundToInt(Mathf.Repeat(Heading(), 360f)) % 360).ToString("000") + "°";
-
-            // Notes under the tapes.
-            string aoaText = speed > 10f ? aoa.ToString("0.0", CultureInfo.InvariantCulture) + "°" : "--";
-            if (speed > 10f && Mathf.Abs(aoa) > 20f)
-            {
-                aoaText = HudStyle.WarnTag + aoaText + "</color>";
-            }
-
-            _speedNotes.text = HudStyle.Dim + "MACH\nAOA\nG\nG MAX</color>";
-            _speedNoteValues.text = FeedStyle.Mono(mach.ToString("0.00", CultureInfo.InvariantCulture) + "\n" + aoaText + "\n" +
-                                                   g.ToString("0.0", CultureInfo.InvariantCulture) + "\n" + _maxG.ToString("0.0", CultureInfo.InvariantCulture));
-
-            string ttg = "--";
-            if (_telemetry != null && _telemetry.TimeToGround > 0f && _telemetry.TimeToGround < 60f)
-            {
-                ttg = _telemetry.TimeToGround.ToString("0.0", CultureInfo.InvariantCulture) + " s";
-                if (_telemetry.TimeToGround < 5f)
-                {
-                    ttg = HudStyle.AlertTag + ttg + "</color>";
-                }
-                else if (_telemetry.TimeToGround < 15f)
-                {
-                    ttg = HudStyle.WarnTag + ttg + "</color>";
-                }
-            }
-
-            _altitudeNotes.text = HudStyle.Dim + "RAD\nV/S\nTTG</color>";
-            _altitudeNoteValues.text = FeedStyle.Mono((radar > 0f ? UnitConverter.AltitudeReading(radar) : "--") + "\n" + UnitConverter.ClimbRateReading(climb) + "\n" + ttg);
-
-            // Corners.
-            string clock = "--:--";
-            string mission = "--:--:--";
-            if (NetworkSceneSingleton<LevelInfo>.i != null)
-            {
-                clock = UnitConverter.TimeOfDay(NetworkSceneSingleton<LevelInfo>.i.timeOfDay, includeSeconds: false);
-            }
-
-            if (NetworkSceneSingleton<MissionManager>.i != null)
-            {
-                mission = UnitConverter.TimeOfDay(NetworkSceneSingleton<MissionManager>.i.MissionTime / 3600f, includeSeconds: true);
-            }
-
-            bool blink = Mathf.Repeat(Time.unscaledTime, 1.2f) < 0.7f;
-            string rec = (blink ? "<color=#ff3030>REC</color>" : "<color=#ff303050>REC</color>") + " " + TextFormat.MinutesSeconds(_telemetry != null ? _telemetry.FlightTime : 0f);
-            _topLeft.text = FeedStyle.Mono(HudStyle.Dim + "GAME</color> " + clock + "\n" + HudStyle.Dim + "MSN</color>  " + mission + "\n" + rec);
-
-            _modeBox.text = _unitLabel;
-            if (_telemetry != null && _telemetry.HasBase)
-            {
-                string los = _telemetry.HasLineOfSight ? "LOS" : HudStyle.WarnTag + "OBSTR</color>";
-                _linkText.text = FeedStyle.Mono(HudStyle.Dim + "LINK</color> " + los + " " + UnitConverter.DistanceReading(_telemetry.BaseDistance));
-            }
-            else
-            {
-                _linkText.text = FeedStyle.Mono(HudStyle.Dim + "LINK</color> --");
-            }
-
-            GlobalPosition position = _aircraft.GlobalPosition();
-            (float lat, float lon) geodetic = ACMITelemetryManager.CartesianToGeodetic(position.x, position.z);
-            _topRight.text = FeedStyle.Mono(Coordinate(geodetic.lat, 'N', 'S', 2) + "\n" + Coordinate(geodetic.lon, 'E', 'W', 3) + "\n" +
-                                            HudStyle.Dim + "HAT</color> " + (radar > 0f ? UnitConverter.AltitudeReading(radar) : "--"));
-
-            float fuel = _telemetry != null ? _telemetry.FuelFraction : _aircraft.GetFuelLevel();
-            float throttle = 0f;
-            ControlInputs inputs = _aircraft.GetInputs();
-            if (inputs != null)
-            {
-                throttle = Mathf.Clamp01(inputs.throttle);
-            }
-
-            string fuelText = Mathf.RoundToInt(fuel * 100f) + "%";
-            if (fuel < 0.1f)
-            {
-                fuelText = HudStyle.AlertTag + fuelText + "</color>";
-            }
-            else if (fuel < 0.25f || (_telemetry != null && _telemetry.Bingo))
-            {
-                fuelText = HudStyle.WarnTag + fuelText + "</color>";
-            }
-
-            string endurance = _telemetry != null && _telemetry.EnduranceSeconds >= 0f ? TextFormat.MinutesSeconds(_telemetry.EnduranceSeconds) : "--:--";
-            string range = _telemetry != null && _telemetry.RangeMeters >= 0f ? UnitConverter.DistanceReading(_telemetry.RangeMeters) : "---";
-            _leftLabels.text = "ACFT\n" + HudStyle.Dim + "FUEL\nTHR\nENDR\nRNG</color>";
-            _leftValues.text = FeedStyle.Mono("\n" + fuelText + "\n" + Mathf.RoundToInt(throttle * 100f) + "%\n" + endurance + "\n" + range);
-
-            string relay = "NONE";
-            if (_telemetry != null && _telemetry.HasBase)
-            {
-                relay = TextFormat.Clean(_telemetry.BaseName).ToUpperInvariant().Replace('\n', ' ');
-                if (relay.Length > 12)
-                {
-                    relay = relay.Substring(0, 12);
-                }
-            }
-
-            string wind = _telemetry != null && _telemetry.WindSpeed > 0.5f
-                ? Mathf.RoundToInt(_telemetry.WindFrom).ToString("000") + "°/" + UnitConverter.SpeedReading(_telemetry.WindSpeed)
-                : "CALM";
-            _rightLabels.text = "SYS\n" + HudStyle.Dim + "RELAY\nSTRUC\nWIND\nDIST</color>";
-            _rightValues.text = FeedStyle.Mono("\n" + relay + "\n" + Mathf.RoundToInt((_telemetry != null ? _telemetry.Structure : 1f) * 100f) + "%\n" + wind + "\n" +
-                                               UnitConverter.DistanceReading(_telemetry != null ? _telemetry.DistanceFlown : 0f));
-        }
-
-        private static string Coordinate(float degrees, char positive, char negative, int degreeDigits)
-        {
-            char hemisphere = degrees >= 0f ? positive : negative;
-            degrees = Mathf.Abs(degrees);
-            int whole = (int)degrees;
-            float minutes = (degrees - whole) * 60f;
-            return hemisphere + " " + whole.ToString(CultureInfo.InvariantCulture).PadLeft(degreeDigits, '0') + "°" + minutes.ToString("00.000", CultureInfo.InvariantCulture) + "'";
-        }
-
-        // ------------------------------------------------------------------ widgets
-
-        private static void AddBar(Transform parent, string name, Vector2 position, Vector2 size, Color? color = null)
-        {
-            Image bar = UiFactory.Image(name, parent, color ?? HudStyle.Ink);
-            UiFactory.Place(bar.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), position, size);
-        }
-
-        /// <summary>A thin ring for the flight-path marker, generated once.</summary>
-        private static Texture2D GetRing()
-        {
-            if (_ring != null)
-            {
-                return _ring;
-            }
-
-            const int size = 64;
-            const float outer = 30f;
-            const float thickness = 3f;
-            Color32[] pixels = new Color32[size * size];
-            for (int y = 0; y < size; y++)
-            {
-                for (int x = 0; x < size; x++)
-                {
-                    float distance = Vector2.Distance(new Vector2(x + 0.5f, y + 0.5f), new Vector2(size / 2f, size / 2f));
-                    float edge = Mathf.Min(outer - distance, distance - (outer - thickness));
-                    byte alpha = (byte)(Mathf.Clamp01(edge + 0.5f) * 255f);
-                    pixels[y * size + x] = new Color32(255, 255, 255, alpha);
-                }
-            }
-
-            _ring = new Texture2D(size, size, TextureFormat.RGBA32, false)
-            {
-                name = "HK_FlightPathRing",
-                filterMode = FilterMode.Bilinear,
-                wrapMode = TextureWrapMode.Clamp,
-                hideFlags = HideFlags.HideAndDontSave
-            };
-            _ring.SetPixels32(pixels);
-            _ring.Apply(false, true);
-            return _ring;
         }
     }
 }

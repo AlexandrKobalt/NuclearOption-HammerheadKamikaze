@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.0
+
+### New
+- New drone HUD.
+- New connection screens.
+- Sortie report. It replaces the previous screen shown after the drone is lost.
+
+### Changed
+- With `CustomFlightHud = false` you get the standard HUD without the telemetry strip. The `TelemetryStripPosition` and `TelemetryStripDetails` settings have been removed.
+
+### Fixed
+- Distance flown is no longer overstated.
+- `RANGE` is more accurate and is not shown on the ground.
+
 ## 0.2.1
 
 ### Fixed

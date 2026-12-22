@@ -59,7 +59,10 @@ namespace HammerheadKamikaze.Warhead.Patches
             else
             {
                 // Remote client: the server spawns the blast, the game replicates the effect to everyone.
-                WarheadNetwork.RequestDetonation(contact.point, contact.normal, hitArmor: !hitTerrain, hitTerrain: hitTerrain);
+                if (WarheadNetwork.RequestDetonation(contact.point, contact.normal, hitArmor: !hitTerrain, hitTerrain: hitTerrain))
+                {
+                    warhead.MarkDetonationRequested();
+                }
             }
         }
     }

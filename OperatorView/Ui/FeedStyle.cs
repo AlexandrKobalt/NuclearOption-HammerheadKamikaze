@@ -7,8 +7,7 @@ using UnityEngine;
 namespace HammerheadKamikaze.OperatorView.Ui
 {
     /// <summary>
-    /// Text style of the operator feed taken from the game's own active HUD theme (the same font the vanilla HUD uses),
-    /// plus a monospace width measured from that font instead of a guessed value.
+    /// Text style of the operator feed taken from the game's own active HUD theme (the same font the vanilla HUD uses).
     /// </summary>
     internal static class FeedStyle
     {
@@ -28,8 +27,6 @@ namespace HammerheadKamikaze.OperatorView.Ui
         }
 
         private static TMP_FontAsset _font;
-        private static string _mono;
-        private static bool _monoResolved;
 
         public static TMP_FontAsset Font
         {
@@ -38,7 +35,6 @@ namespace HammerheadKamikaze.OperatorView.Ui
                 if (_font == null)
                 {
                     _font = ResolveThemeFont() ?? TMP_Settings.defaultFontAsset ?? Resources.FindObjectsOfTypeAll<TMP_FontAsset>().FirstOrDefault();
-                    _monoResolved = false;
                     if (_font == null)
                     {
                         Plugin.Log.LogWarning("Operator feed: no TMP font asset found; text may not render.");
@@ -47,18 +43,6 @@ namespace HammerheadKamikaze.OperatorView.Ui
 
                 return _font;
             }
-        }
-
-        /// <summary>Wraps text in a monospace tag sized to the widest glyph of the font (leaves it proportional if unmeasurable).</summary>
-        public static string Mono(string text)
-        {
-            if (!_monoResolved)
-            {
-                _monoResolved = true;
-                _mono = MeasureMono(Font);
-            }
-
-            return _mono == null ? text : "<mspace=" + _mono + ">" + text + "</mspace>";
         }
 
         private static TMP_FontAsset ResolveThemeFont()
@@ -85,33 +69,6 @@ namespace HammerheadKamikaze.OperatorView.Ui
             }
 
             return null;
-        }
-
-        private static string MeasureMono(TMP_FontAsset font)
-        {
-            if (font == null || font.faceInfo.pointSize <= 0f)
-            {
-                return null;
-            }
-
-            float widest = 0f;
-            foreach (char c in "MW0%")
-            {
-                font.HasCharacter(c, false, true);
-                if (font.characterLookupTable.TryGetValue(c, out TMP_Character character) && character.glyph != null)
-                {
-                    widest = Mathf.Max(widest, character.glyph.metrics.horizontalAdvance);
-                }
-            }
-
-            if (widest <= 0f)
-            {
-                return null;
-            }
-
-            // A little air on top of the widest glyph so neighbouring letters never touch.
-            float em = widest / font.faceInfo.pointSize * 1.06f;
-            return em.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) + "em";
         }
     }
 }

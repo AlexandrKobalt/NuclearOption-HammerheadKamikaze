@@ -1,5 +1,5 @@
+using HammerheadKamikaze.OperatorView.Terminal;
 using HammerheadKamikaze.OperatorView.Ui;
-using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -7,54 +7,53 @@ namespace HammerheadKamikaze.OperatorView.Feed
 {
     /// <summary>
     /// Full-screen overlay for the moments when the video link itself is the picture: the connect intro
-    /// (<see cref="IntroSequence"/>) and the "link terminated" screen (<see cref="LinkLostSequence"/>).
-    /// It covers everything, the game's UI included, and is switched off while the live feed is up, so the
-    /// live view never sits above the map or menus. A passive view: the sequences drive its elements.
+    /// (<see cref="IntroSequence"/>) and the loss of the link (<see cref="LinkLostSequence"/>). It covers everything,
+    /// the game's UI included, and is switched off while the live feed is up, so the live view never sits above the
+    /// map or menus. A passive view: the sequences drive its layers, listed here from the bottom up.
     /// </summary>
     internal sealed class FeedOverlay
     {
         public const int SortingOrder = 5000;
 
+        private static FeedOverlay _latest;
+
         private readonly Canvas _canvas;
         private float _noiseTimer;
 
-        // intro
-        public readonly CanvasGroup Intro;
-        public readonly Image IntroBackground;
+        public readonly Image Backdrop;
+        public readonly RawImage Frozen;
+        public readonly TearBands FrozenTear;
         public readonly RectTransform Card;
         public readonly RawImage CardImage;
-        public readonly TextMeshProUGUI Console;
-
-        // static over the intro and the "link terminated" screen
-        public readonly CanvasGroup Static;
+        public readonly TearBands CardTear;
+        public readonly TerminalScreen Screen;
         public readonly RawImage Noise;
-        public readonly Image RollBar;
-
+        public readonly RawImage Scanlines;
         public readonly Image Flash;
-        public readonly TextMeshProUGUI CenterText;
 
         public FeedOverlay(Transform parent)
         {
             GameObject canvasObject = new GameObject("HK_FeedOverlay");
             canvasObject.transform.SetParent(parent, false);
 
+            // No scaler: one canvas unit is one screen pixel, the units the terminal screen lays itself out in.
             _canvas = canvasObject.AddComponent<Canvas>();
             _canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             _canvas.sortingOrder = SortingOrder;
-
-            CanvasScaler scaler = canvasObject.AddComponent<CanvasScaler>();
-            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = FeedStyle.ReferenceResolution;
-            scaler.matchWidthOrHeight = FeedStyle.MatchWidthOrHeight;
+            _canvas.pixelPerfect = true;
 
             Transform root = canvasObject.transform;
 
-            // Intro: black background, the test card (keeps its aspect ratio, letterboxed like an old 4:3 set), the boot console.
-            Intro = UiFactory.Group("Intro", root);
-            IntroBackground = UiFactory.Fullscreen<Image>("Background", Intro.transform);
-            IntroBackground.color = Color.black;
+            Backdrop = UiFactory.Fullscreen<Image>("Backdrop", root);
+            Backdrop.color = Color.black;
 
-            Card = UiFactory.Rect("TestCard", Intro.transform);
+            Frozen = UiFactory.Fullscreen<RawImage>("FrozenFrame", root);
+            FrozenTear = new TearBands(Frozen.transform);
+
+            // The test card keeps its aspect ratio, letterboxed like an old 4:3 set.
+            RectTransform cardArea = UiFactory.Rect("CardArea", root);
+            UiFactory.Stretch(cardArea);
+            Card = UiFactory.Rect("TestCard", cardArea);
             Card.anchorMin = Card.anchorMax = new Vector2(0.5f, 0.5f);
             Texture2D cardTexture = FeedTextures.GetTestCard();
             AspectRatioFitter fitter = Card.gameObject.AddComponent<AspectRatioFitter>();
@@ -62,36 +61,28 @@ namespace HammerheadKamikaze.OperatorView.Feed
             fitter.aspectRatio = cardTexture != null && cardTexture.height > 0
                 ? (float)cardTexture.width / cardTexture.height
                 : FeedTextures.TestCardAspect;
-
             CardImage = UiFactory.Fullscreen<RawImage>("Card", Card);
             CardImage.texture = cardTexture;
+            CardTear = new TearBands(Card);
 
-            TextMeshProUGUI channel = UiFactory.Text(Card, TextAlignmentOptions.TopRight, 64f, new Color(0.35f, 1f, 0.45f), singleLine: false);
-            UiFactory.Place(channel.rectTransform, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-30f, -20f), new Vector2(300f, 90f), new Vector2(1f, 1f));
-            channel.text = FeedStyle.Mono("CH 04");
+            Screen = new TerminalScreen(root);
 
-            Console = UiFactory.Text(Intro.transform, TextAlignmentOptions.TopLeft, 26f, new Color(0.55f, 1f, 0.62f), singleLine: false);
-            UiFactory.Place(Console.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(120f, -140f), new Vector2(1500f, 800f), new Vector2(0f, 1f));
-
-            // Static over the intro: noise, a rolling bar, scanlines.
-            Static = UiFactory.Group("Static", root);
-            Noise = UiFactory.Fullscreen<RawImage>("Noise", Static.transform);
+            Noise = UiFactory.Fullscreen<RawImage>("Noise", root);
             Noise.texture = FeedTextures.GetNoise();
-            Noise.color = new Color(1f, 1f, 1f, 0f);
-            RollBar = UiFactory.Fullscreen<Image>("RollBar", Static.transform);
-            RollBar.color = Color.clear;
-            RawImage scanlines = UiFactory.Fullscreen<RawImage>("Scanlines", Static.transform);
-            scanlines.texture = FeedTextures.GetScanlines();
-            scanlines.uvRect = new Rect(0f, 0f, 1f, Mathf.Max(1f, Screen.height / 3f));
-            scanlines.color = Color.white;
+            Scanlines = UiFactory.Fullscreen<RawImage>("Scanlines", root);
+            Scanlines.texture = FeedTextures.GetScanlines();
+            Scanlines.uvRect = new Rect(0f, 0f, 1f, Mathf.Max(1f, UnityEngine.Screen.height / 3f));
 
             Flash = UiFactory.Fullscreen<Image>("Flash", root);
-            Flash.color = Color.clear;
-            Flash.gameObject.SetActive(false);
 
-            CenterText = UiFactory.Text(root, TextAlignmentOptions.Center, 64f, Color.white, singleLine: false);
-            UiFactory.Stretch(CenterText.rectTransform);
-            CenterText.gameObject.SetActive(false);
+            _latest = this;
+            Reset();
+        }
+
+        /// <summary>True while an overlay is on screen: it then takes the Enter key (see <c>Patches.ChatOpenPatch</c>).</summary>
+        public static bool IsCovering
+        {
+            get { return _latest != null && _latest._canvas != null && _latest._canvas.enabled; }
         }
 
         public bool Visible
@@ -106,6 +97,33 @@ namespace HammerheadKamikaze.OperatorView.Feed
             }
         }
 
+        /// <summary>Switches every layer off and empties the screen; a sequence then turns on what it needs.</summary>
+        public void Reset()
+        {
+            Backdrop.enabled = false;
+            Backdrop.color = Color.black;
+            Frozen.enabled = false;
+            FrozenTear.Hide();
+            Card.gameObject.SetActive(false);
+            CardTear.Hide();
+            Screen.Alpha = 1f;
+            Screen.Begin();
+            Screen.End();
+            SetNoise(0f);
+            Flash.enabled = false;
+        }
+
+        /// <summary>
+        /// Interference of the video channel, scanlines included. Only for what comes through the camera: the ground
+        /// station's own screens (connect, report) are clean.
+        /// </summary>
+        public void SetNoise(float amount)
+        {
+            Noise.enabled = amount > 0f;
+            Scanlines.enabled = amount > 0f;
+            Noise.color = new Color(1f, 1f, 1f, Mathf.Clamp01(amount));
+        }
+
         /// <summary>Moves the noise texture about 30 times a second so the static looks alive.</summary>
         public void AnimateNoise(float dt)
         {
@@ -115,6 +133,16 @@ namespace HammerheadKamikaze.OperatorView.Feed
                 _noiseTimer = 0f;
                 Noise.uvRect = FeedTextures.RandomNoiseRect();
             }
+        }
+
+        /// <summary>A boxed line of text in the middle of the test card.</summary>
+        public void Stamp(string text, Color color)
+        {
+            int width = text.Length + 6;
+            int column = (TerminalScreen.Columns - width) / 2;
+            Screen.Rect(column * 20f, 13 * 36f, width * 20f, 3 * 36f, Color.black);
+            Screen.Box(column, 13, width, 3, color, twin: true);
+            Screen.Put(column + 3, 14, text, color);
         }
     }
 }

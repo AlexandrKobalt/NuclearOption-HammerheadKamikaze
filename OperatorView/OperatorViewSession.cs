@@ -1,6 +1,8 @@
 using System;
+using System.Collections;
 using HammerheadKamikaze.OperatorView.Feed;
 using HammerheadKamikaze.OperatorView.Hud;
+using HammerheadKamikaze.OperatorView.Sortie;
 using HammerheadKamikaze.OperatorView.Telemetry;
 using UnityEngine;
 
@@ -13,9 +15,10 @@ namespace HammerheadKamikaze.OperatorView
     /// <list type="bullet">
     /// <item><see cref="FeedTelemetry"/> and <see cref="FeedInterference"/>: data from the drone;</item>
     /// <item><see cref="PictureEffects"/>: the look of the video feed, under the game's UI;</item>
-    /// <item><see cref="OperatorHud"/>: what the operator reads, where the vanilla HUD is;</item>
+    /// <item><see cref="OperatorHud"/>: the operator HUD in place of the vanilla one (absent with <see cref="ModConfig.CustomFlightHud"/> off);</item>
     /// <item><see cref="FeedOverlay"/> with <see cref="IntroSequence"/> and <see cref="LinkLostSequence"/>: the
-    /// connect intro and the "link terminated" screen, over everything.</item>
+    /// connect intro, and the lost link with its sortie report, over everything;</item>
+    /// <item><see cref="FrameRecorder"/> and <see cref="SortieTracker"/>: what the report screens need from the flight.</item>
     /// </list>
     /// Purely presentational and local to the player: nothing here is networked.
     /// </summary>
@@ -35,12 +38,20 @@ namespace HammerheadKamikaze.OperatorView
         private FeedOverlay _overlay;
         private IntroSequence _intro;
         private LinkLostSequence _linkLost;
+        private FrameRecorder _recorder;
+        private SortieTracker _sortie;
         private float _lastCrackleTime = -10f;
 
         /// <summary>The cockpit view of a drone was entered.</summary>
         public static void Begin(Aircraft aircraft)
         {
             if (aircraft == null)
+            {
+                return;
+            }
+
+            // The report of the lost drone stays until the player closes it.
+            if (_current != null && _current._linkLost != null && aircraft.disabled)
             {
                 return;
             }
@@ -59,7 +70,7 @@ namespace HammerheadKamikaze.OperatorView
         }
 
         /// <summary>
-        /// The cockpit view was left. If the drone was destroyed, the "link terminated" screen plays out;
+        /// The cockpit view was left. If the drone was destroyed, the lost link and the sortie report play out;
         /// otherwise (switch to an external camera) the view ends at once.
         /// </summary>
         public static void CockpitLeft()
@@ -96,11 +107,28 @@ namespace HammerheadKamikaze.OperatorView
             _telemetry = new FeedTelemetry(aircraft);
             _telemetry.Update(0.001f);
             _interference = new FeedInterference(aircraft);
+            _sortie = SortieTracker.For(aircraft);
+            _recorder = new FrameRecorder();
 
             _picture = new PictureEffects(transform);
-            _hud = new OperatorHud(aircraft, _telemetry, _interference, unitLabel);
+            _hud = ModConfig.CustomFlightHud.Value ? new OperatorHud(aircraft, _telemetry, _interference) : null;
             _overlay = new FeedOverlay(transform);
             _intro = new IntroSequence(_overlay, aircraft, unitLabel, _telemetry);
+            StartCoroutine(RecordFrames());
+        }
+
+        // Keeps the last live frame before the drone is hit: the lost-link screen freezes on it.
+        private IEnumerator RecordFrames()
+        {
+            var endOfFrame = new WaitForEndOfFrame();
+            while (_linkLost == null)
+            {
+                yield return endOfFrame;
+                if (_linkLost == null && _intro.IsLive && !GameplayUI.GameIsPaused && !AircraftLost() && !_sortie.Detonated)
+                {
+                    _recorder.Capture();
+                }
+            }
         }
 
         private void Update()
@@ -110,7 +138,6 @@ namespace HammerheadKamikaze.OperatorView
             if (_linkLost != null)
             {
                 _linkLost.Update(dt);
-                _picture.ShowLinkLost(_linkLost.Fade);
                 if (_linkLost.Finished)
                 {
                     Destroy(gameObject);
@@ -131,7 +158,7 @@ namespace HammerheadKamikaze.OperatorView
 
             float level = _intro.PictureVisible ? Mathf.Max(_interference.Level, _intro.LinkUpSpike) : 0f;
             _picture.Update(dt, level, _intro.Reveal, _intro.IsLive);
-            _hud.Update(dt, _intro.Reveal, _intro.IsLive);
+            _hud?.Update(dt, _intro.Reveal);
 
             if (_intro.IsLive && _interference.ConsumeImpulse() && Time.unscaledTime - _lastCrackleTime > CrackleCooldown)
             {
@@ -153,8 +180,12 @@ namespace HammerheadKamikaze.OperatorView
             }
 
             _interference.Dispose();
-            _hud.Hide();
-            _linkLost = new LinkLostSequence(_overlay, _telemetry);
+            // The report may stay up for long: give the game its HUD and picture back now.
+            _hud?.Destroy();
+            _hud = null;
+            _picture.Destroy();
+            _picture = null;
+            _linkLost = new LinkLostSequence(_overlay, _recorder, _sortie, _intro.Operator);
         }
 
         private bool AircraftLost()
@@ -173,6 +204,7 @@ namespace HammerheadKamikaze.OperatorView
             _hud?.Destroy();
             _picture?.Destroy();
             _interference?.Dispose();
+            _recorder?.Release();
 
             if (_current == this)
             {

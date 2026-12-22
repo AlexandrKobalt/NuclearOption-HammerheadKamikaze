@@ -5,65 +5,57 @@ using HammerheadKamikaze.OperatorView.Ui;
 namespace HammerheadKamikaze.OperatorView.Hud
 {
     /// <summary>
-    /// Everything the operator reads in the live feed. It lives in the vanilla HUD canvas over the vanilla HUD
-    /// elements (<see cref="GameHudLayer.Placement.Above"/>), so it behaves like the HUD it replaces: same draw order,
-    /// shown and hidden by the game.
-    /// <list type="bullet">
-    /// <item>With <see cref="ModConfig.CustomFlightHud"/>: <see cref="DroneFlightHud"/> replaces the vanilla flight
-    /// instruments, which <see cref="VanillaHud"/> hides. If it ever throws, it is switched off and the vanilla HUD
-    /// comes back, so a bug can never leave the pilot without instruments.</item>
-    /// <item>Otherwise the vanilla HUD stays and <see cref="TelemetryStrip"/> adds the data it lacks.</item>
-    /// <item>Always: <see cref="AlertLine"/>.</item>
-    /// </list>
+    /// The operator HUD that replaces the vanilla flight instruments; exists only with
+    /// <see cref="ModConfig.CustomFlightHud"/> on (with it off the drone has the plain vanilla HUD and nothing of ours).
+    /// <see cref="DroneFlightHud"/> lives in the vanilla HUD canvas over the vanilla HUD elements
+    /// (<see cref="GameHudLayer.Placement.Above"/>), so it has the same draw order and is shown and hidden by the game;
+    /// <see cref="VanillaHud"/> hides the instruments it replaces and <see cref="VanillaTargetScreen"/> moves the game's
+    /// target camera window out of the way of the panels. If any of them ever throws, all are undone and the
+    /// vanilla HUD comes back, so a bug can never leave the pilot without instruments.
     /// </summary>
     internal sealed class OperatorHud
     {
         private readonly GameHudLayer _layer;
-        private readonly TelemetryStrip _strip;
-        private readonly AlertLine _alerts;
         private DroneFlightHud _flightHud;
         private VanillaHud _vanillaHud;
+        private VanillaTargetScreen _targetScreen;
 
-        public OperatorHud(Aircraft aircraft, FeedTelemetry telemetry, FeedInterference interference, string unitLabel)
+        public OperatorHud(Aircraft aircraft, FeedTelemetry telemetry, FeedInterference interference)
         {
             _layer = GameHudLayer.Create("HK_OperatorHud", GameHudLayer.Placement.Above);
             _layer.Group.alpha = 0f;
 
-            if (ModConfig.CustomFlightHud.Value)
+            try
             {
+                _flightHud = new DroneFlightHud(_layer.Root, aircraft, telemetry, interference);
                 _vanillaHud = new VanillaHud();
                 _vanillaHud.Apply();
-                _flightHud = new DroneFlightHud(_layer.Root, aircraft, telemetry);
+                _targetScreen = new VanillaTargetScreen(aircraft);
             }
-
-            _strip = new TelemetryStrip(_layer.Root, telemetry, unitLabel);
-            _strip.Visible = _flightHud == null;
-            _alerts = new AlertLine(_layer.Root, telemetry, interference);
+            catch (Exception ex)
+            {
+                FallBackToVanilla(ex);
+            }
         }
 
         /// <param name="reveal">Fade-in after the intro, 0..1.</param>
-        /// <param name="live">The intro is over: the text readouts start updating.</param>
-        public void Update(float dt, float reveal, bool live)
+        public void Update(float dt, float reveal)
         {
             _layer.Refresh();
             _layer.Group.alpha = reveal;
 
-            if (_flightHud != null)
+            if (_flightHud == null)
             {
-                try
-                {
-                    _flightHud.Update(dt);
-                }
-                catch (Exception ex)
-                {
-                    FallBackToVanilla(ex);
-                }
+                return;
             }
 
-            if (live)
+            try
             {
-                _strip.Update(dt);
-                _alerts.Update(dt);
+                _flightHud.Update(dt);
+            }
+            catch (Exception ex)
+            {
+                FallBackToVanilla(ex);
             }
         }
 
@@ -78,6 +70,7 @@ namespace HammerheadKamikaze.OperatorView.Hud
             try
             {
                 _vanillaHud.Maintain(dt);
+                _targetScreen?.Maintain();
             }
             catch (Exception ex)
             {
@@ -92,19 +85,24 @@ namespace HammerheadKamikaze.OperatorView.Hud
 
         public void Destroy()
         {
-            _vanillaHud?.Restore();
-            _vanillaHud = null;
+            RestoreVanilla();
             _layer.Destroy();
         }
 
         private void FallBackToVanilla(Exception ex)
         {
             Plugin.Log.LogError($"Drone flight HUD failed and was switched off, the vanilla HUD is restored: {ex}");
-            _vanillaHud?.Restore();
-            _vanillaHud = null;
+            RestoreVanilla();
             _flightHud?.Destroy();
             _flightHud = null;
-            _strip.Visible = true;
+        }
+
+        private void RestoreVanilla()
+        {
+            _targetScreen?.Restore();
+            _targetScreen = null;
+            _vanillaHud?.Restore();
+            _vanillaHud = null;
         }
     }
 }

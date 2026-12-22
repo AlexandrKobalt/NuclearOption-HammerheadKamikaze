@@ -7,15 +7,34 @@ A gameplay mod for **Nuclear Option** (0.35 "Cold Front", Unity 6) that turns th
 
 ## Features
 
-- **Kamikaze Warhead 400 kg / 2000 kg / 1 kt** - three new weapon options for the Q-4D Hammerhead (in the "Inner Weapon Bay" hardpoint set), named and labelled by their yield: a cheap conventional warhead, a heavier and pricier one with a much wider blast, and a tactical nuclear one. The nuclear option uses the game's own tactical-weapon rules: the mission must allow tactical weapons and the airbase must have warheads in stock. With the warhead station selected, the fire button does not launch anything: each press toggles **SAFE / ARMED**. An armed drone detonates when it hits a unit, building, ship, the ground or water, or when the part carrying the warhead is shattered. The blast is a real game explosion (shockwave and fragmentation), so kills are credited to the drone's owner.
+- **Kamikaze Warhead 400 kg / 2000 kg / 1.5 kt** - three new weapon options for the Q-4D Hammerhead (in the "Inner Weapon Bay" hardpoint set), named and labelled by their yield: a cheap conventional warhead, a heavier and pricier one with a much wider blast, and a tactical nuclear one. The nuclear option uses the game's own tactical-weapon rules: the mission must allow tactical weapons and the airbase must have warheads in stock. With the warhead station selected, the fire button does not launch anything: each press toggles **SAFE / ARMED**. An armed drone detonates when it hits a unit, building, ship, the ground or water, or when the part carrying the warhead is shattered. The blast is a real game explosion (shockwave and fragmentation), so kills are credited to the drone's owner.
 - **UCAV1 (Kamikaze) cassette** - a new drone cassette for the **C-75 Mercator** drop bays that carries Hammerheads already fitted with the warhead.
-- **Drone operator view** - in first-person view from any drone (`Pilot.Category.Mechanical`) you see a simulated video-link feed: test card and connect sequence, scanlines, its own flight HUD that replaces the vanilla one (heading tape, pitch ladder with flight-path marker, speed, Mach, AoA, G, altitude, radar altitude, climb rate, fuel and throttle bars, clocks) and live telemetry that the vanilla HUD does not show (endurance and range estimate, relay base and line of sight, structure, wind, time to go, bingo) and interference driven by real events (high G, a hard dive, missile warning, damage). Everything can be switched off in the config.
+- **Drone operator view** - in first-person view from any drone (`Pilot.Category.Mechanical`) you see a simulated video-link feed. Everything can be switched off in the config.
+
+## Drone operator view
+
+**Connection screens.** On the ground: a test card that waits for throttle input, then a ground station console that runs faster with more throttle. In the air: a short window over the live picture. `Enter` skips.
+
+**Drone HUD.** Replaces the vanilla flight HUD:
+
+- heading, pitch ladder with flight-path marker, speed, G, angle of attack;
+- altitude above sea level, radio altitude, vertical speed;
+- fuel, throttle, endurance, range;
+- relay base and line of sight, hull, wind, distance flown, position and time;
+- warhead SAFE / ARMED;
+- alerts: bingo fuel, time to ground, missile warning, signal interference.
+
+The target camera window is moved to the right.
+
+**Interference** follows what happens to the drone: high G, a fast descent, structural damage, a missile warning, lost line of sight to the relay base.
+
+**Sortie report.** Shown after the drone is lost: how it was lost, flight time, maximum speed, distance, fuel left, impact grid and altitude, destroyed and damaged units, enemy losses. A long list scrolls with the `Up` / `Down` arrows or the mouse wheel. `Enter` shows the whole report at once, the next press closes it.
 
 ## Installation
 
 1. Install [BepInEx 5](https://github.com/BepInEx/BepInEx) (Mono, x64) into the game folder - or let **NOMM** (Nuclear Option Mod Manager) do it.
 2. Put `HammerheadKamikaze.dll` into `Nuclear Option/BepInEx/plugins/HammerheadKamikaze/`.
-3. Start the game. The log (`BepInEx/LogOutput.log`) should contain `Hammerhead Kamikaze 0.2.1 loaded successfully`.
+3. Start the game. The log (`BepInEx/LogOutput.log`) should contain `Hammerhead Kamikaze 0.3.0 loaded successfully`.
 
 ### Multiplayer
 
@@ -28,18 +47,16 @@ The mod must be installed on the **host/server and on every player** in the lobb
 | Section | Option | Default | Meaning |
 |---|---|---|---|
 | AI | `AllowRandomAiLoadout` | false | Let airbase AI Hammerheads randomly pick the warhead |
-| OperatorView | `Enabled` | true | Operator view for drones in first-person view (picture effects, intro, operator HUD) |
-| OperatorView | `CustomFlightHud` | true | Replace the vanilla flight HUD with the operator HUD |
-| OperatorView | `Intro`, `IntroFirstConnectOnly`, `IntroSkipKey` | | Connect intro, only on the first connect, skip key (Enter) |
+| OperatorView | `Enabled` | true | Operator view for drones in first-person view (picture effects, connection screens, drone HUD, sortie report) |
+| OperatorView | `CustomFlightHud` | true | Replace the vanilla flight HUD with the operator HUD and its warnings. If false, drones keep the plain vanilla HUD |
+| OperatorView | `Intro`, `IntroFirstConnectOnly`, `IntroSkipKey` | | Connection screens, only on the first connect, key that skips them and closes the sortie report (Enter) |
 | OperatorView | `Sounds`, `InterferenceSensitivity` | | Feed sounds, strength of the reactive interference |
-| OperatorView | `TelemetryStripPosition`, `TelemetryStripDetails` | Bottom, true | Telemetry strip over the vanilla HUD, only when `CustomFlightHud` is false: screen edge (`Bottom` / `Top`) and full telemetry or REC only |
 
 ## Status and known limitations
 
-- Tested in single player. The multiplayer synchronisation is implemented but **has not yet been tested with several players** - bug reports with a `LogOutput.log` are very welcome.
 - The behaviour of the C-75 cassette in flight has not been tested separately.
 - AI-controlled kamikaze behaviour is **not implemented yet**: an AI Hammerhead from the cassette flies like a normal Q-4D and does not arm the warhead.
-- In multiplayer the visual size of the explosion on remote clients comes from the reference missile prefab; damage is computed by the server.
+- Bug reports with a `LogOutput.log` are very welcome.
 
 ## Building from source
 
