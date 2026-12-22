@@ -88,7 +88,7 @@ namespace HammerheadKamikaze.Content
             {
                 if (tier.Mount == null)
                 {
-                    tier.Mount = WarheadMountFactory.Create(tier, WarheadHardpointCount);
+                    tier.Mount = WarheadMountFactory.Create(tier, WarheadHardpointCount, drone.radarSize);
                 }
 
                 if (!set.weaponOptions.Contains(tier.Mount))

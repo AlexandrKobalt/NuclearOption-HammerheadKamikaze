@@ -16,10 +16,16 @@ namespace HammerheadKamikaze.Warhead
                 {
                     _all = new[]
                     {
+                        // Roles: docs/decisions.md. Light slips through, medium takes groups and aircraft,
+                        // nuclear flies like a vanilla drone and pays with its price.
                         //                  index  yield kg   mass kg  $M    armor  nuclear
-                        new WarheadTier(0,   400f,      350f,   0.4f,  3f,   false, "ucav1_kamikaze_warhead"),
-                        new WarheadTier(1,  2000f,      900f,   1.5f,  4f,   false),
-                        new WarheadTier(2, 1500000f,    600f,  12f,    5f,   true)
+                        new WarheadTier(0,   400f,      200f,   0.3f,  3f,   false,
+                            rcsFactor: 0.25f, visibilityFactor: 0.7f, heatFactor: 0.5f, legacyMountKey: "ucav1_kamikaze_warhead"),
+                        new WarheadTier(1,  2000f,      500f,   1.5f,  4f,   false,
+                            rcsFactor: 0.5f, visibilityFactor: 0.85f, heatFactor: 0.7f),
+                        // With full tanks it is 74 kg over the drone's limit; the extra silences the menu warning.
+                        new WarheadTier(2, 1500000f,    600f,  12f,    5f,   true,
+                            extraWeightLimitKg: 100f)
                     };
                 }
 

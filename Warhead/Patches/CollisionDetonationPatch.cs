@@ -38,7 +38,7 @@ namespace HammerheadKamikaze.Warhead.Patches
             }
 
             Collider other = collision.collider;
-            Unit hitUnit = other != null ? other.GetComponentInParent<Unit>() : null;
+            Unit hitUnit = FindUnit(other);
             if (hitUnit == parent)
             {
                 return;
@@ -64,6 +64,19 @@ namespace HammerheadKamikaze.Warhead.Patches
                     warhead.MarkDetonationRequested();
                 }
             }
+        }
+
+        // Asked the way the game asks. An aircraft part that has its own physics is detached from the aircraft in
+        // the scene, so only the part itself knows its unit.
+        private static Unit FindUnit(Collider other)
+        {
+            if (other == null)
+            {
+                return null;
+            }
+
+            Unit unit = other.GetComponentInParent<IDamageable>()?.GetUnit();
+            return unit != null ? unit : other.GetComponentInParent<Unit>();
         }
     }
 }

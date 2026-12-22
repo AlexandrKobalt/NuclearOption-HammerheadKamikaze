@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.0
+
+### New
+- Detonating the warhead on command.
+
+### Changed
+- Warheads have been rebalanced: mass, price and drone signature.
+
+### Fixed
+- Ramming an aircraft is no longer treated as hitting the ground.
+
 ## 0.3.0
 
 ### New

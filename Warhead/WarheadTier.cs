@@ -19,6 +19,16 @@ namespace HammerheadKamikaze.Warhead
         /// <summary>Sets <c>WeaponInfo.nuclear</c>: the game then applies its own tactical-weapon rules (mission permission, airbase warhead stock, AI budget).</summary>
         public bool Nuclear { get; }
 
+        // How the drone carrying it compares with a vanilla one; 1 leaves the vanilla figure.
+        /// <summary>Radar cross-section factor. Detection range goes with its fourth root.</summary>
+        public float RcsFactor { get; }
+        /// <summary>Optical visibility factor; visual detection range is proportional to it.</summary>
+        public float VisibilityFactor { get; }
+        /// <summary>Engine heat factor: the weaker the source, the fewer flares pull an IR missile off.</summary>
+        public float HeatFactor { get; }
+        /// <summary>Added to the take-off weight limit the loadout menu checks, kg.</summary>
+        public float ExtraWeightLimitKg { get; }
+
         public string YieldNumber { get; }
         public string YieldUnit { get; }
         public string MountKey { get; }
@@ -29,9 +39,16 @@ namespace HammerheadKamikaze.Warhead
         /// <summary>The game objects built for this warhead by <c>Content.WarheadMountFactory</c>; null until the Encyclopedia is loaded.</summary>
         public WeaponMount Mount { get; set; }
         public WeaponInfo Info { get; set; }
+        /// <summary>The info of the DETONATE selector entry.</summary>
+        public WeaponInfo DetonateInfo { get; set; }
 
-        public WarheadTier(int index, float yieldKg, float massKg, float cost, float armorTierEffectiveness, bool nuclear, string legacyMountKey = null)
+        public WarheadTier(int index, float yieldKg, float massKg, float cost, float armorTierEffectiveness, bool nuclear,
+            float rcsFactor = 1f, float visibilityFactor = 1f, float heatFactor = 1f, float extraWeightLimitKg = 0f, string legacyMountKey = null)
         {
+            RcsFactor = rcsFactor;
+            VisibilityFactor = visibilityFactor;
+            HeatFactor = heatFactor;
+            ExtraWeightLimitKg = extraWeightLimitKg;
             Index = index;
             YieldKg = yieldKg;
             MassKg = massKg;
@@ -49,7 +66,7 @@ namespace HammerheadKamikaze.Warhead
             ShortName = "WARHEAD " + number + unit.ToUpperInvariant();
             Description =
                 "Integrated " + label + (nuclear ? " tactical nuclear" : " high-explosive") + " warhead: turns the Q-4D into a one-way attack drone. " +
-                "Fire to toggle SAFE / ARMED, then crash into the target." +
+                "Fire to toggle SAFE / ARMED, then crash into the target or select DETONATE and fire." +
                 (nuclear ? " Needs tactical weapons to be allowed in the mission and warheads in the airbase stock." : string.Empty);
         }
 

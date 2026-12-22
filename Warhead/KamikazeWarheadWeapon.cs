@@ -63,7 +63,9 @@ namespace HammerheadKamikaze.Warhead
 
         private void OnDestroy()
         {
-            if (attachedUnit != null && Primaries.TryGetValue(attachedUnit, out KamikazeWarheadWeapon registered) && registered == this)
+            CarrierSignature.Release(attachedUnit, this);
+
+            if(attachedUnit != null && Primaries.TryGetValue(attachedUnit, out KamikazeWarheadWeapon registered) && registered == this)
             {
                 Primaries.Remove(attachedUnit);
             }
@@ -115,6 +117,7 @@ namespace HammerheadKamikaze.Warhead
             if (IsPrimary)
             {
                 Primaries[aircraft] = this;
+                CarrierSignature.Apply(aircraft, this);
             }
 
             // GameAssets may not be loaded yet while the content is registered, so the icon is assigned lazily.

@@ -32,8 +32,14 @@ namespace HammerheadKamikaze.Content
             { '.', new[] { "00000", "00000", "00000", "00000", "00000", "01100", "01100" } },
             { 'K', new[] { "10001", "10010", "10100", "11000", "10100", "10010", "10001" } },
             { 'G', new[] { "01110", "10001", "10000", "10111", "10001", "10001", "01111" } },
-            { 'T', new[] { "11111", "00100", "00100", "00100", "00100", "00100", "00100" } }
+            { 'T', new[] { "11111", "00100", "00100", "00100", "00100", "00100", "00100" } },
+            { 'C', new[] { "01110", "10001", "10000", "10000", "10000", "10001", "01110" } },
+            { 'D', new[] { "11110", "10001", "10001", "10001", "10001", "10001", "11110" } },
+            { 'E', new[] { "11111", "10000", "10000", "11110", "10000", "10000", "11111" } },
+            { 'M', new[] { "10001", "11011", "10101", "10101", "10001", "10001", "10001" } }
         };
+
+        private const int DetonateKey = -1;
 
         private static readonly Dictionary<int, Sprite> Cache = new Dictionary<int, Sprite>();
         private static int _width = FallbackWidth;
@@ -98,7 +104,24 @@ namespace HammerheadKamikaze.Content
                 {
                     tier.Info.weaponIcon = Get(tier);
                 }
+
+                if (tier.DetonateInfo != null)
+                {
+                    tier.DetonateInfo.weaponIcon = GetDetonate();
+                }
             }
+        }
+
+        /// <summary>Icon of the DETONATE selector entry, the same for every tier ("DET" over "CMD").</summary>
+        private static Sprite GetDetonate()
+        {
+            if (!Cache.TryGetValue(DetonateKey, out Sprite sprite) || sprite == null)
+            {
+                sprite = Draw("DET", "CMD", "HK_Icon_Detonate");
+                Cache[DetonateKey] = sprite;
+            }
+
+            return sprite;
         }
 
         /// <summary>Icon of one warhead tier: its yield as text on a plate ("400" over "KG", "1" over "KT").</summary>

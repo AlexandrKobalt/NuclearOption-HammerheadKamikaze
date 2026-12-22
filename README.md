@@ -7,9 +7,19 @@ A gameplay mod for **Nuclear Option** (0.35 "Cold Front", Unity 6) that turns th
 
 ## Features
 
-- **Kamikaze Warhead 400 kg / 2000 kg / 1.5 kt** - three new weapon options for the Q-4D Hammerhead (in the "Inner Weapon Bay" hardpoint set), named and labelled by their yield: a cheap conventional warhead, a heavier and pricier one with a much wider blast, and a tactical nuclear one. The nuclear option uses the game's own tactical-weapon rules: the mission must allow tactical weapons and the airbase must have warheads in stock. With the warhead station selected, the fire button does not launch anything: each press toggles **SAFE / ARMED**. An armed drone detonates when it hits a unit, building, ship, the ground or water, or when the part carrying the warhead is shattered. The blast is a real game explosion (shockwave and fragmentation), so kills are credited to the drone's owner.
-- **UCAV1 (Kamikaze) cassette** - a new drone cassette for the **C-75 Mercator** drop bays that carries Hammerheads already fitted with the warhead.
+- **Kamikaze Warhead 400 kg / 2000 kg / 1.5 kt** - three new weapon options for the Q-4D Hammerhead (in the "Inner Weapon Bay" hardpoint set), named and labelled by their yield: a cheap conventional warhead, a heavier and pricier one with a much wider blast, and a tactical nuclear one. The nuclear option uses the game's own tactical-weapon rules: the mission must allow tactical weapons and the airbase must have warheads in stock. With the warhead station selected, the fire button does not launch anything: each press toggles **SAFE / ARMED**. An armed drone detonates when it hits a unit, building, ship, the ground or water, or when the part carrying the warhead is shattered. An armed warhead can also be set off in the air: select `DETONATE` and press fire. The blast is a real game explosion (shockwave and fragmentation), so kills are credited to the drone's owner.
+- **UCAV1 (Kamikaze)** - a new weapon option for the **C-75 Mercator** drop bays that carries Hammerheads already fitted with the warhead.
 - **Drone operator view** - in first-person view from any drone (`Pilot.Category.Mechanical`) you see a simulated video-link feed. Everything can be switched off in the config.
+
+| | 400 kg | 2000 kg | 1.5 kt |
+|---|---|---|---|
+| Mass | 200 kg | 500 kg | 600 kg |
+| Price | $0.3M | $1.5M | $12M |
+| RCS | 0.0003 | 0.0005 | 0.0010 |
+| Visual detection range | 70% | 85% | 100% |
+| IR signature | 50% | 70% | 100% |
+
+100% is a drone without a warhead.
 
 ## Drone operator view
 
@@ -34,7 +44,7 @@ The target camera window is moved to the right.
 
 1. Install [BepInEx 5](https://github.com/BepInEx/BepInEx) (Mono, x64) into the game folder - or let **NOMM** (Nuclear Option Mod Manager) do it.
 2. Put `HammerheadKamikaze.dll` into `Nuclear Option/BepInEx/plugins/HammerheadKamikaze/`.
-3. Start the game. The log (`BepInEx/LogOutput.log`) should contain `Hammerhead Kamikaze 0.3.0 loaded successfully`.
+3. Start the game. The log (`BepInEx/LogOutput.log`) should contain `Hammerhead Kamikaze 0.4.0 loaded successfully`.
 
 ### Multiplayer
 
@@ -54,8 +64,8 @@ The mod must be installed on the **host/server and on every player** in the lobb
 
 ## Status and known limitations
 
-- The behaviour of the C-75 cassette in flight has not been tested separately.
-- AI-controlled kamikaze behaviour is **not implemented yet**: an AI Hammerhead from the cassette flies like a normal Q-4D and does not arm the warhead.
+- Dropping Hammerheads from the C-75 has not been tested separately.
+- AI-controlled kamikaze behaviour is **not implemented yet**: an AI Hammerhead dropped by a C-75 flies like a normal Q-4D and does not arm the warhead.
 - Bug reports with a `LogOutput.log` are very welcome.
 
 ## Building from source
