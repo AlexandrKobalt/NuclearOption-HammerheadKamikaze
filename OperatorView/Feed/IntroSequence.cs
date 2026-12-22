@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using HammerheadKamikaze.OperatorView.Feed.Model;
 using HammerheadKamikaze.OperatorView.Telemetry;
 using HammerheadKamikaze.OperatorView.Terminal;
 using HammerheadKamikaze.OperatorView.Ui;
@@ -10,19 +11,20 @@ using UnityEngine;
 namespace HammerheadKamikaze.OperatorView.Feed
 {
     /// <summary>
-    /// The connect sequence on <see cref="FeedOverlay"/>. Full (drone on the ground): CRT power-on, test card that waits
-    /// for the throttle, channel switch, ground station console (<see cref="BootScreen"/>) running faster with more
-    /// throttle, link-up fade into the live feed. Quick (already flying, e.g. launched from a transport): a small window
-    /// over the live picture. Restore (back from an external camera): nothing. Minimal (intro switched off): a short
-    /// fade from black.
+    /// The connect sequence on <see cref="FeedOverlay"/>. Full (drone on the ground): the ground station
+    /// (<see cref="StationScreen"/>) waits for the throttle or the engine start, then the drone boots and the station
+    /// prints its log; once the camera on board is up, colour bars stand in until the video link holds, and the picture
+    /// fades in. A drone that starts moving ends the log early. Quick (already flying, e.g. launched from a transport): a
+    /// small window over the live picture. Restore (back from an external camera): nothing. Minimal (intro switched off):
+    /// a short fade from black.
     /// </summary>
     internal sealed class IntroSequence
     {
         private enum Phase
         {
-            TestCard,
-            Switch,
-            Console,
+            Waiting,
+            Station,
+            Bars,
             Window,
             LinkUp,
             Live
@@ -36,12 +38,14 @@ namespace HammerheadKamikaze.OperatorView.Feed
             Minimal
         }
 
-        private const float CardDuration = 0.9f;
-        private const float SwitchDuration = 0.2f;
+        // The station gives way to the bars, then the bars stand alone.
+        private const float StationFadeDuration = 0.3f;
+        private const float BarsDuration = 0.9f;
+        private const float BarsOnTheMove = 0.3f;
         private const float LinkUpDuration = 0.5f;
         private const float WindowDuration = 1.5f;
-        private const float ConsoleAtLowThrottle = 5f;
-        private const float ConsoleAtFullThrottle = 1.8f;
+        // Above the speed at the start: a ship under the drone moves too.
+        private const float MovingSpeed = 2f;
         private const float ThrottleTouched = 0.01f;
 
         // Drones the player has already connected to this session (for IntroFirstConnectOnly).
@@ -50,22 +54,29 @@ namespace HammerheadKamikaze.OperatorView.Feed
         private readonly FeedOverlay _overlay;
         private readonly Aircraft _aircraft;
         private readonly FeedTelemetry _telemetry;
+        private readonly DroneDrawing _drawing;
         private readonly string _unit;
         private readonly string _operator;
         private readonly Mode _mode;
 
         private Phase _phase;
         private float _phaseTime;
-        private float _progress;
-        private int _stepsDone;
-        private bool _toneStarted;
+        private int _linesPrinted;
+        private float _barsDuration;
+        private bool _captionShown;
+        private float _lastBlip;
+        private bool _engineSeenOff;
+        private float _startSpeed;
+        private bool? _caretOn;
+        private StationLog _log;
 
-        public IntroSequence(FeedOverlay overlay, Aircraft aircraft, string unitLabel, FeedTelemetry telemetry)
+        public IntroSequence(FeedOverlay overlay, Aircraft aircraft, string unitLabel, FeedTelemetry telemetry, DroneDrawing drawing)
         {
             _overlay = overlay;
             _aircraft = aircraft;
             _telemetry = telemetry;
-            _unit = unitLabel.ToUpperInvariant();
+            _drawing = drawing;
+            _unit = unitLabel;
             _operator = ResolveOperatorName();
             _mode = ChooseMode(aircraft);
             RememberConnection(aircraft);
@@ -74,12 +85,6 @@ namespace HammerheadKamikaze.OperatorView.Feed
 
         /// <summary>How far the live feed (HUD, picture effects) has faded in: 0 during the intro, 1 once live.</summary>
         public float Reveal { get; private set; }
-
-        /// <summary>The player's name as the screens print it.</summary>
-        public string Operator
-        {
-            get { return _operator; }
-        }
 
         /// <summary>Extra interference while the picture locks during link-up, 0..1.</summary>
         public float LinkUpSpike { get; private set; }
@@ -117,14 +122,14 @@ namespace HammerheadKamikaze.OperatorView.Feed
             _phaseTime += dt;
             switch (_phase)
             {
-                case Phase.TestCard:
-                    UpdateTestCard();
+                case Phase.Waiting:
+                    UpdateWaiting();
                     break;
-                case Phase.Switch:
-                    UpdateSwitch();
+                case Phase.Station:
+                    UpdateStation();
                     break;
-                case Phase.Console:
-                    UpdateConsole(dt);
+                case Phase.Bars:
+                    UpdateBars(dt);
                     break;
                 case Phase.Window:
                     UpdateWindow();
@@ -145,7 +150,8 @@ namespace HammerheadKamikaze.OperatorView.Feed
             switch (_mode)
             {
                 case Mode.Full:
-                    SetPhase(Phase.TestCard);
+                    _startSpeed = _aircraft.speed;
+                    SetPhase(Phase.Waiting);
                     FeedAudio.PlayPowerOn();
                     break;
                 case Mode.Quick:
@@ -162,21 +168,31 @@ namespace HammerheadKamikaze.OperatorView.Feed
 
         private void SetPhase(Phase phase)
         {
-            Phase previous = _phase;
             _phase = phase;
             _phaseTime = 0f;
 
             switch (phase)
             {
-                case Phase.TestCard:
+                case Phase.Waiting:
                     _overlay.Backdrop.enabled = true;
-                    _overlay.Card.gameObject.SetActive(true);
                     break;
-                case Phase.Switch:
-                    _overlay.Card.gameObject.SetActive(false);
-                    _overlay.Screen.Begin();
-                    _overlay.Screen.End();
-                    FeedAudio.PlayBlip();
+                case Phase.Station:
+                    _log = new StationLog(Data());
+                    break;
+                case Phase.Bars:
+                    // Under the last page of the station, which fades out over them.
+                    _overlay.Card.gameObject.SetActive(true);
+                    if (Moving())
+                    {
+                        _barsDuration = BarsOnTheMove;
+                        FeedAudio.PlayShortTestTone();
+                    }
+                    else
+                    {
+                        _barsDuration = BarsDuration;
+                        FeedAudio.PlayTestTone();
+                    }
+
                     break;
                 case Phase.Window:
                     // The drone is flying: the picture stays visible around the window.
@@ -184,15 +200,11 @@ namespace HammerheadKamikaze.OperatorView.Feed
                     break;
                 case Phase.LinkUp:
                     LinkUpSpike = _mode == Mode.Quick ? 0f : 1f;
-                    // Without an intro the picture fades in from black; otherwise only a finished console fades out.
+                    // Without an intro the picture fades in from black, otherwise it cuts in.
                     _overlay.Backdrop.enabled = _mode == Mode.Minimal;
                     _overlay.Card.gameObject.SetActive(false);
-                    if (previous != Phase.Console)
-                    {
-                        _overlay.Screen.Begin();
-                        _overlay.Screen.End();
-                    }
-
+                    _overlay.CardTear.Hide();
+                    _overlay.Screen.Hide();
                     FeedAudio.PlayLinkUp();
                     break;
                 case Phase.Live:
@@ -204,83 +216,92 @@ namespace HammerheadKamikaze.OperatorView.Feed
             }
         }
 
-        private void UpdateTestCard()
+        private void UpdateWaiting()
         {
-            float t = _phaseTime;
-
-            // CRT power-on: a thin bright line grows sideways, then opens up vertically.
-            float xScale = Mathf.Clamp01(t / 0.1f);
-            float yScale = Mathf.Lerp(0.004f, 1f, EaseOut(Mathf.Clamp01((t - 0.1f) / 0.3f)));
-            _overlay.Card.localScale = new Vector3(Mathf.Lerp(0.05f, 1f, xScale), yScale, 1f);
-
-            float v = Mathf.Lerp(2.2f, 1f, Mathf.Clamp01(t / 0.45f));
-            _overlay.CardImage.color = new Color(v, v, v, 1f);
-
-            if (!_toneStarted && t >= 0.35f)
+            if (Started())
             {
-                _toneStarted = true;
-                FeedAudio.PlayTestTone();
+                SetPhase(Phase.Station);
+                UpdateStation();
+                return;
             }
 
-            bool touched = Throttle() > ThrottleTouched;
+            // Redrawn only when it blinks.
+            bool caret = Mathf.Repeat(_phaseTime, 1f) < 0.6f;
+            if (caret != _caretOn)
+            {
+                _caretOn = caret;
+                _overlay.Screen.Begin();
+                StationScreen.DrawWaiting(_overlay.Screen.Canvas, Data(), caret);
+                _overlay.Screen.End();
+            }
+        }
+
+        private void UpdateStation()
+        {
             _overlay.Screen.Begin();
-            if (t > 0.4f)
-            {
-                if (t < CardDuration || touched)
-                {
-                    _overlay.Stamp("CH 04  SEARCHING", TerminalPalette.Text);
-                }
-                else
-                {
-                    bool bright = Mathf.FloorToInt(Time.unscaledTime * 2f) % 2 == 1;
-                    _overlay.Stamp("WAITING FOR THROTTLE INPUT", bright ? TerminalPalette.Bright : TerminalPalette.Text);
-                }
-            }
-
+            StationScreen.Draw(_overlay.Screen.Canvas, _drawing, _log, Data(), _phaseTime);
             _overlay.Screen.End();
 
-            if (t >= CardDuration && touched)
+            int printed = _log.Printed(_phaseTime);
+            if (printed > _linesPrinted && Time.unscaledTime - _lastBlip > 0.07f)
             {
-                SetPhase(Phase.Switch);
-            }
-        }
-
-        private void UpdateSwitch()
-        {
-            if (_phaseTime >= SwitchDuration)
-            {
-                SetPhase(Phase.Console);
-            }
-        }
-
-        private void UpdateConsole(float dt)
-        {
-            // Once started the console never stalls; more throttle only makes it faster.
-            float speed = Mathf.Lerp(1f / ConsoleAtLowThrottle, 1f / ConsoleAtFullThrottle, Throttle());
-            _progress += dt * BootScreen.Length * speed;
-
-            DrawConsole();
-
-            int done = BootScreen.StepsDone(_progress);
-            if (done > _stepsDone)
-            {
-                _stepsDone = done;
+                _linesPrinted = printed;
+                _lastBlip = Time.unscaledTime;
                 FeedAudio.PlayBlip();
             }
 
-            if (_progress >= BootScreen.Length)
+            if (_phaseTime >= _log.Length || Moving())
+            {
+                SetPhase(Phase.Bars);
+            }
+        }
+
+        private void UpdateBars(float dt)
+        {
+            if (_phaseTime < StationFadeDuration)
+            {
+                _overlay.Screen.Alpha = 1f - _phaseTime / StationFadeDuration;
+                return;
+            }
+
+            if (!_captionShown)
+            {
+                _captionShown = true;
+                _overlay.Screen.Alpha = 1f;
+                _overlay.ShowBars("Connecting video", TerminalPalette.Bright);
+            }
+
+            float t = Mathf.Clamp01((_phaseTime - StationFadeDuration) / _barsDuration);
+            _overlay.AnimateNoise(dt);
+            _overlay.SetNoise(0.4f * t * t);
+            _overlay.CardTear.Show(_overlay.CardImage.texture, false, t, _phaseTime);
+            if (t >= 1f)
             {
                 SetPhase(Phase.LinkUp);
             }
         }
 
+        // The throttle, or the engine switched on by its own key.
+        private bool Started()
+        {
+            if (_aircraft != null && !_aircraft.Ignition)
+            {
+                _engineSeenOff = true;
+            }
+
+            return Throttle() > ThrottleTouched || Moving() || (_engineSeenOff && _aircraft != null && _aircraft.Ignition);
+        }
+
+        private bool Moving()
+        {
+            return _aircraft != null && Mathf.Abs(_aircraft.speed - _startSpeed) > MovingSpeed;
+        }
+
         private void UpdateWindow()
         {
-            _progress = _phaseTime * ReconnectWindow.Length / WindowDuration;
-
             _overlay.Screen.Alpha = 1f - Mathf.Clamp01((_phaseTime - (WindowDuration - 0.25f)) / 0.25f);
             _overlay.Screen.Begin();
-            ReconnectWindow.Draw(_overlay.Screen, Data(), _progress);
+            ReconnectWindow.Draw(_overlay.Screen.Canvas, _drawing, Data(), _phaseTime / WindowDuration);
             _overlay.Screen.End();
 
             if (_phaseTime >= WindowDuration)
@@ -299,9 +320,9 @@ namespace HammerheadKamikaze.OperatorView.Feed
                 LinkUpSpike = 1f - t;
             }
 
-            // The console dissolves into the picture behind a flash.
+            // The picture comes up behind a flash.
             _overlay.Backdrop.color = new Color(0f, 0f, 0f, 1f - t);
-            _overlay.Screen.Alpha = 1f - t;
+            _overlay.SetNoise(_mode == Mode.Full ? 0.3f * (1f - t) : 0f);
             _overlay.Flash.enabled = true;
             _overlay.Flash.color = new Color(0.8f, 1f, 0.8f, 0.3f * (1f - t));
 
@@ -309,13 +330,6 @@ namespace HammerheadKamikaze.OperatorView.Feed
             {
                 SetPhase(Phase.Live);
             }
-        }
-
-        private void DrawConsole()
-        {
-            _overlay.Screen.Begin();
-            BootScreen.Draw(_overlay.Screen, Data(), _progress, Time.unscaledTime);
-            _overlay.Screen.End();
         }
 
         // ------------------------------------------------------------------ data
@@ -331,17 +345,17 @@ namespace HammerheadKamikaze.OperatorView.Feed
             var data = new BootData
             {
                 Unit = _unit,
+                Profile = StationPage.FileName(_unit),
                 Operator = _operator,
-                Fuel = _telemetry.FuelFraction,
-                Throttle = Throttle(),
-                Wind = _telemetry.WindSpeed < 0.5f ? "CALM" : Mathf.RoundToInt(_telemetry.WindSpeed) + " m/s FROM " + Mathf.RoundToInt(_telemetry.WindFrom).ToString("000"),
                 HasRelay = _telemetry.HasBase,
-                Relay = TextFormat.Truncate(TextFormat.Clean(_telemetry.BaseName).ToUpperInvariant(), 24),
+                Relay = _telemetry.BaseName.Replace('\n', ' '),
                 RelayDistance = _telemetry.HasBase ? UnitConverter.DistanceReading(_telemetry.BaseDistance) : "--",
                 LineOfSight = _telemetry.HasLineOfSight,
-                LocalTime = NetworkSceneSingleton<LevelInfo>.i != null
-                    ? UnitConverter.TimeOfDay(NetworkSceneSingleton<LevelInfo>.i.timeOfDay, includeSeconds: true)
-                    : "--:--:--",
+                Faction = _aircraft != null && _aircraft.NetworkHQ != null ? _aircraft.NetworkHQ.faction.factionName : "local",
+                Map = MapName(),
+                HasWeapons = _aircraft != null && _aircraft.weaponStations.Count > 0,
+                HasRadar = _aircraft != null && _aircraft.radar != null,
+                HasJammer = _aircraft != null && _aircraft.countermeasureManager != null && _aircraft.countermeasureManager.TryGetRadarJammer(out _),
                 SkipKey = SkipKey.Label
             };
 
@@ -352,6 +366,15 @@ namespace HammerheadKamikaze.OperatorView.Feed
             }
 
             return data;
+        }
+
+        private static string MapName()
+        {
+            LevelInfo level = NetworkSceneSingleton<LevelInfo>.i;
+            string name = level != null && level.LoadedMapSettings != null && level.LoadedMapSettings.MapDetails != null
+                ? level.LoadedMapSettings.MapDetails.MapName
+                : null;
+            return string.IsNullOrEmpty(name) ? "UNKNOWN" : name.ToUpperInvariant().Replace(' ', '_');
         }
 
         // ------------------------------------------------------------------ setup
@@ -392,7 +415,7 @@ namespace HammerheadKamikaze.OperatorView.Feed
                     string name = player.GetDisplayName(PlayerNameContext.Other);
                     if (!string.IsNullOrWhiteSpace(name))
                     {
-                        return TextFormat.Truncate(TextFormat.Clean(name.Trim()).ToUpperInvariant(), 24);
+                        return TextFormat.Truncate(name.Trim(), 24);
                     }
                 }
             }
@@ -401,13 +424,7 @@ namespace HammerheadKamikaze.OperatorView.Feed
                 Plugin.Log.LogWarning($"Operator feed: could not read player name: {ex.Message}");
             }
 
-            return "OPERATOR-1";
-        }
-
-        private static float EaseOut(float t)
-        {
-            float inv = 1f - t;
-            return 1f - inv * inv * inv;
+            return "Operator-1";
         }
     }
 }

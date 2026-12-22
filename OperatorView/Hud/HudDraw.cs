@@ -19,7 +19,6 @@ namespace HammerheadKamikaze.OperatorView.Hud
     internal static class HudDraw
     {
         private static Texture2D _ring;
-        private static Texture2D _disc;
 
         public static Vector2 Anchor(HudBand band)
         {
@@ -126,12 +125,6 @@ namespace HammerheadKamikaze.OperatorView.Hud
         public static Texture2D Ring
         {
             get { return _ring != null ? _ring : (_ring = Circle("HK_HudRing", 11f, 1.6f)); }
-        }
-
-        /// <summary>The recording lamp.</summary>
-        public static Texture2D Disc
-        {
-            get { return _disc != null ? _disc : (_disc = Circle("HK_HudDisc", 11f, 22f)); }
         }
 
         /// <summary>A white circle line with a black edge baked in (64 px for a 28-unit image), so tinting keeps the edge dark.</summary>

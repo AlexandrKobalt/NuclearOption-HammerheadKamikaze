@@ -18,7 +18,7 @@ namespace HammerheadKamikaze.OperatorView.Telemetry
         private readonly Aircraft _aircraft;
 
         private readonly FuelFlowMeter _fuelFlow;
-        private float _groundSpeed;
+        private readonly RangeEstimator _range = new RangeEstimator();
 
         private float _baseTimer;
         private float _losTimer;
@@ -40,7 +40,7 @@ namespace HammerheadKamikaze.OperatorView.Telemetry
         public float FuelFraction { get; private set; }
         /// <summary>Seconds the fuel lasts at the current fuel flow; negative if unknown.</summary>
         public float EnduranceSeconds { get; private set; } = -1f;
-        /// <summary>Metres over the ground the fuel lasts at the current fuel flow and ground speed; negative if unknown or not flying.</summary>
+        /// <summary>Metres over the ground the fuel lasts, see <see cref="RangeEstimator"/>; negative if unknown or not flying.</summary>
         public float RangeMeters { get; private set; } = -1f;
         public bool Bingo { get; private set; }
 
@@ -84,7 +84,7 @@ namespace HammerheadKamikaze.OperatorView.Telemetry
             _lastPosition = position;
 
             UpdateMotion();
-            UpdateFuel();
+            UpdateFuel(dt);
             UpdateRelay(dt);
             UpdateMisc();
         }
@@ -126,28 +126,32 @@ namespace HammerheadKamikaze.OperatorView.Telemetry
                 : 0f;
         }
 
-        private void UpdateFuel()
+        private void UpdateFuel(float dt)
         {
             FuelFraction = Mathf.Clamp01(_aircraft.GetFuelLevel());
 
             Rigidbody body = _aircraft.CockpitRB();
             Vector3 velocity = body != null ? body.linearVelocity : Vector3.zero;
             velocity.y = 0f;
-            _groundSpeed = velocity.magnitude;
 
             float fuelLeft = SafeFuelQuantity();
             EnduranceSeconds = _fuelFlow.PerSecond > 1e-5f && fuelLeft > 0f ? fuelLeft / _fuelFlow.PerSecond : -1f;
 
             // On the ground there is no range to speak of.
             bool flying = _aircraft.radarAlt > AirborneAltitude;
-            RangeMeters = flying && EnduranceSeconds > 0f ? EnduranceSeconds * _groundSpeed : -1f;
+            if (!flying)
+            {
+                _range.Reset();
+            }
+            else if (EnduranceSeconds > 0f)
+            {
+                _range.Update(dt, velocity.magnitude, _fuelFlow.PerSecond, fuelLeft);
+            }
+
+            RangeMeters = flying && EnduranceSeconds > 0f ? _range.Meters : -1f;
 
             // Bingo: not enough fuel to fly back to the relay base with a 25% reserve.
-            Bingo = false;
-            if (flying && HasBase && EnduranceSeconds > 0f && _groundSpeed > 15f)
-            {
-                Bingo = EnduranceSeconds < BaseDistance / _groundSpeed * 1.25f;
-            }
+            Bingo = HasBase && RangeMeters >= 0f && RangeMeters < BaseDistance * 1.25f;
         }
 
         private void UpdateRelay(float dt)

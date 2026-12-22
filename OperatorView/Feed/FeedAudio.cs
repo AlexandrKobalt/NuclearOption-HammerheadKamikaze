@@ -10,34 +10,34 @@ namespace HammerheadKamikaze.OperatorView.Feed
     internal static class FeedAudio
     {
         private static AudioClip _testTone;
-        private static AudioClip _noSignal;
+        private static AudioClip _shortTestTone;
         private static AudioClip _blip;
         private static AudioClip _powerOn;
         private static AudioClip _crackle;
         private static AudioClip _linkUp;
 
-        /// <summary>Classic 1 kHz test-card tone.</summary>
+        /// <summary>Classic 1 kHz test-card tone, as long as the bars are up.</summary>
         public static void PlayTestTone()
         {
             if (_testTone == null)
             {
-                _testTone = ProceduralAudio.Build("HK_TestTone", 2.5f, (t, i, n) =>
+                _testTone = ProceduralAudio.Build("HK_TestTone", 1.2f, (t, i, n) =>
                     Mathf.Sin(2f * Mathf.PI * 1000f * t) * 0.16f * ProceduralAudio.EdgeFade(i, n, 0.02f));
             }
 
             Play(_testTone);
         }
 
-        /// <summary>The same tone, cut short: the card that appears when the signal is gone.</summary>
-        public static void PlayNoSignal()
+        /// <summary>The same tone, cut short: bars that are up only for a moment, or appear when the signal is gone.</summary>
+        public static void PlayShortTestTone()
         {
-            if (_noSignal == null)
+            if (_shortTestTone == null)
             {
-                _noSignal = ProceduralAudio.Build("HK_NoSignal", 0.7f, (t, i, n) =>
+                _shortTestTone = ProceduralAudio.Build("HK_ShortTestTone", 0.7f, (t, i, n) =>
                     Mathf.Sin(2f * Mathf.PI * 1000f * t) * 0.14f * ProceduralAudio.EdgeFade(i, n, 0.03f));
             }
 
-            Play(_noSignal);
+            Play(_shortTestTone);
         }
 
         /// <summary>Short console "tick" printed with each boot line.</summary>

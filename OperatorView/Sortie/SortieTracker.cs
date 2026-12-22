@@ -24,7 +24,6 @@ namespace HammerheadKamikaze.OperatorView.Sortie
 
         public static SortieTracker Current { get; private set; }
 
-        public string DroneName { get; private set; }
         public float FlightTime { get; private set; }
         public float Distance { get; private set; }
         public float MaxSpeed { get; private set; }
@@ -76,9 +75,6 @@ namespace HammerheadKamikaze.OperatorView.Sortie
             _id = drone.persistentID;
             _faction = drone.NetworkHQ;
             _lastPosition = drone.GlobalPosition();
-            DroneName = drone.definition != null && !string.IsNullOrEmpty(drone.definition.unitName)
-                ? TextFormat.Clean(drone.definition.unitName).Split(' ')[0].ToUpperInvariant()
-                : "DRONE";
             Update();
         }
 

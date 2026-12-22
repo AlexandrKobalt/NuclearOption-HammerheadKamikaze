@@ -5,31 +5,27 @@ using UnityEngine;
 namespace HammerheadKamikaze.OperatorView.Feed
 {
     /// <summary>
-    /// Procedurally generated textures for the operator feed: a CRT test card, TV static, scanlines.
-    /// Everything is drawn in code, so the mod needs no asset bundle. A custom test card can be dropped
-    /// next to the mod DLL as <c>testcard.png</c>.
+    /// Procedurally generated textures for the operator feed: colour bars, TV static, scanlines.
+    /// Everything is drawn in code, so the mod needs no asset bundle. A picture to show instead of the bars can be
+    /// dropped next to the mod DLL as <c>testcard.png</c>.
     /// </summary>
     internal static class FeedTextures
     {
-        public const float TestCardAspect = 16f / 9f;
-
         private const int CardWidth = 640;
         private const int CardHeight = 360;
         private const string CustomCardFile = "testcard.png";
 
         private static Texture2D _testCard;
+        private static bool _customCard;
         private static Texture2D _noise;
         private static Texture2D _scanlines;
 
-        private static readonly Color[] Bars =
-        {
-            new Color(0.92f, 0.90f, 0.12f), // yellow
-            new Color(0.10f, 0.85f, 0.82f), // cyan
-            new Color(0.18f, 0.86f, 0.20f), // green
-            new Color(0.86f, 0.20f, 0.82f), // magenta
-            new Color(0.88f, 0.16f, 0.14f), // red
-            new Color(0.14f, 0.20f, 0.88f), // blue
-        };
+        // SMPTE colour bars at 75 %: the bars, the strip of reversed bars under them, the bottom row.
+        private static readonly Color32[] Bars = { Rgb(0xb4b4b4), Rgb(0xb4b400), Rgb(0x00b4b4), Rgb(0x00b400), Rgb(0xb400b4), Rgb(0xb40000), Rgb(0x0000b4) };
+        private static readonly Color32[] Castellations = { Rgb(0x0000b4), Rgb(0x101010), Rgb(0xb400b4), Rgb(0x101010), Rgb(0x00b4b4), Rgb(0x101010), Rgb(0xb4b4b4) };
+        private static readonly Color32[] Levels = { Rgb(0x00214c), Rgb(0xffffff), Rgb(0x32006a), Rgb(0x101010) };
+        // Darker than black, black, lighter than black: for setting the brightness of the display.
+        private static readonly Color32[] Pluge = { Rgb(0x090909), Rgb(0x101010), Rgb(0x1d1d1d) };
 
         public static Texture2D GetScanlines()
         {
@@ -83,13 +79,21 @@ namespace HammerheadKamikaze.OperatorView.Feed
             return new Rect(UnityEngine.Random.value, UnityEngine.Random.value, w, h);
         }
 
-        public static Texture2D GetTestCard()
+        /// <summary>What the video channel shows without a picture.</summary>
+        /// <param name="custom">It is the player's own picture, not the colour bars.</param>
+        public static Texture2D GetTestCard(out bool custom)
         {
             if (_testCard == null)
             {
-                _testCard = TryLoadCustomCard() ?? BuildTestCard();
+                _testCard = TryLoadCustomCard();
+                _customCard = _testCard != null;
+                if (!_customCard)
+                {
+                    _testCard = BuildBars();
+                }
             }
 
+            custom = _customCard;
             return _testCard;
         }
 
@@ -125,138 +129,52 @@ namespace HammerheadKamikaze.OperatorView.Feed
             }
         }
 
-        private static Texture2D BuildTestCard()
+        private static Texture2D BuildBars()
         {
-            Color[] pixels = new Color[CardWidth * CardHeight];
+            var pixels = new Color32[CardWidth * CardHeight];
             for (int y = 0; y < CardHeight; y++)
             {
                 for (int x = 0; x < CardWidth; x++)
                 {
-                    pixels[y * CardWidth + x] = CardPixel(x, y);
+                    // Texture rows run from the bottom.
+                    pixels[(CardHeight - 1 - y) * CardWidth + x] = BarPixel((x + 0.5f) / CardWidth, (y + 0.5f) / CardHeight);
                 }
             }
 
             Texture2D tex = new Texture2D(CardWidth, CardHeight, TextureFormat.RGBA32, false)
             {
                 hideFlags = HideFlags.HideAndDontSave,
-                filterMode = FilterMode.Bilinear,
+                filterMode = FilterMode.Point,
                 wrapMode = TextureWrapMode.Clamp
             };
-            tex.SetPixels(pixels);
+            tex.SetPixels32(pixels);
             tex.Apply(false, true);
             return tex;
         }
 
-        // y = 0 is the bottom row of the texture.
-        private static Color CardPixel(int x, int y)
+        /// <param name="u">0..1 from the left.</param>
+        /// <param name="v">0..1 from the top.</param>
+        private static Color32 BarPixel(float u, float v)
         {
-            float u = (x + 0.5f) / CardWidth;
-            float v = (y + 0.5f) / CardHeight;
-
-            // Background: mid grey with a fine grid, thicker every fourth line.
-            Color c = new Color(0.46f, 0.47f, 0.45f);
-            bool fineLine = x % 20 == 0 || y % 20 == 0;
-            bool boldLine = x % 80 == 0 || y % 80 == 0;
-            if (boldLine)
+            int bar = (int)(u * 7f);
+            if (v < 2f / 3f)
             {
-                c = new Color(0.88f, 0.88f, 0.86f);
-            }
-            else if (fineLine)
-            {
-                c = new Color(0.66f, 0.67f, 0.65f);
+                return Bars[bar];
             }
 
-            // Colour bars, top and bottom.
-            if (v >= 0.70f && v < 0.84f)
+            if (v < 0.75f)
             {
-                c = Bars[BarIndex(u)];
-            }
-            else if (v >= 0.16f && v < 0.30f)
-            {
-                c = Bars[BarIndex(u)];
+                return Castellations[bar];
             }
 
-            // Grey staircase.
-            if (v >= 0.62f && v < 0.70f)
-            {
-                float g = Mathf.Floor(u * 10f) / 9f;
-                c = new Color(g, g, g);
-            }
-
-            // Frequency burst: stripes get thinner from left to right.
-            if (v >= 0.46f && v < 0.58f)
-            {
-                float freq = Mathf.Lerp(6f, 90f, u * u);
-                bool on = Mathf.Repeat(u * freq, 1f) < 0.5f;
-                c = on ? Color.white : Color.black;
-            }
-
-            // Green to magenta gradient strip.
-            if (v >= 0.40f && v < 0.46f)
-            {
-                c = Color.Lerp(new Color(0.15f, 0.85f, 0.2f), new Color(0.9f, 0.15f, 0.8f), u);
-            }
-
-            // Black and white blocks.
-            if (v >= 0.34f && v < 0.40f)
-            {
-                c = (Mathf.FloorToInt(u * 16f) % 2 == 0) ? Color.black : Color.white;
-            }
-
-            // Bottom ruler.
-            if (v < 0.12f)
-            {
-                c = new Color(0.04f, 0.04f, 0.04f);
-                if (x % 40 == 0 && y < 36)
-                {
-                    c = Color.white;
-                }
-                else if (x % 8 == 0 && y < 16)
-                {
-                    c = new Color(0.7f, 0.7f, 0.7f);
-                }
-            }
-
-            // Central ring with a cross, and four corner rings.
-            float aspectX = (u - 0.5f) * TestCardAspect;
-            float aspectY = v - 0.5f;
-            float centerDist = Mathf.Sqrt(aspectX * aspectX + aspectY * aspectY);
-            if (Mathf.Abs(centerDist - 0.34f) < 0.004f || Mathf.Abs(centerDist - 0.30f) < 0.002f)
-            {
-                c = Color.white;
-            }
-
-            if (Mathf.Abs(u - 0.5f) < 0.0012f || Mathf.Abs(v - 0.5f) < 0.002f)
-            {
-                c = Color.white;
-            }
-
-            for (int i = 0; i < 4; i++)
-            {
-                float cx = (i % 2 == 0 ? 0.075f : 0.925f);
-                float cy = (i / 2 == 0 ? 0.20f : 0.80f);
-                float dx = (u - cx) * TestCardAspect;
-                float dy = v - cy;
-                float d = Mathf.Sqrt(dx * dx + dy * dy);
-                if (Mathf.Abs(d - 0.09f) < 0.004f || (d < 0.09f && (Mathf.Abs(dx) < 0.002f || Mathf.Abs(dy) < 0.003f)))
-                {
-                    c = Color.white;
-                }
-            }
-
-            // Outer frame.
-            if (x < 3 || y < 3 || x >= CardWidth - 3 || y >= CardHeight - 3)
-            {
-                c = Color.white;
-            }
-
-            c.a = 1f;
-            return c;
+            // Four blocks take the width of five bars, the brightness steps take the sixth.
+            float block = u * 7f / 1.25f;
+            return block < 4f ? Levels[(int)block] : bar == 5 ? Pluge[(int)((u * 7f - 5f) * 3f)] : Pluge[1];
         }
 
-        private static int BarIndex(float u)
+        private static Color32 Rgb(int rgb)
         {
-            return Mathf.Clamp(Mathf.FloorToInt(u * Bars.Length), 0, Bars.Length - 1);
+            return new Color32((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb, 255);
         }
     }
 }

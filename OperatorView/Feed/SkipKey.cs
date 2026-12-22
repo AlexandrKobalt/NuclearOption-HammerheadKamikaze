@@ -10,7 +10,7 @@ namespace HammerheadKamikaze.OperatorView.Feed
             get
             {
                 KeyCode key = ModConfig.IntroSkipKey.Value.MainKey;
-                return key == KeyCode.Return ? "ENTER" : key.ToString().ToUpperInvariant();
+                return key == KeyCode.Return ? "Enter" : key.ToString();
             }
         }
 

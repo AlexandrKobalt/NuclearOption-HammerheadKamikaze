@@ -9,6 +9,7 @@ namespace HammerheadKamikaze.OperatorView.Sortie
         internal sealed class Target
         {
             public Unit Unit;
+            public UnitDefinition Definition;
             public string Name;
             /// <summary>Price in millions of dollars.</summary>
             public float Value;
@@ -45,6 +46,7 @@ namespace HammerheadKamikaze.OperatorView.Sortie
             _targets[unit.persistentID] = new Target
             {
                 Unit = unit,
+                Definition = unit.definition,
                 Name = NameOf(unit.definition),
                 Value = unit.definition.value,
                 Friendly = droneFaction != null && unit.NetworkHQ == droneFaction,
@@ -67,6 +69,7 @@ namespace HammerheadKamikaze.OperatorView.Sortie
                 target = new Target
                 {
                     Unit = persistent.unit,
+                    Definition = persistent.definition,
                     Name = NameOf(persistent.definition),
                     Value = persistent.definition.value,
                     Friendly = droneFaction != null && persistent.GetHQ() == droneFaction,

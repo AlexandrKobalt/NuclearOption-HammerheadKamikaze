@@ -1,28 +1,42 @@
+using HammerheadKamikaze.OperatorView.Feed.Model;
 using HammerheadKamikaze.OperatorView.Terminal;
+using HammerheadKamikaze.OperatorView.Ui;
 using UnityEngine;
 
 namespace HammerheadKamikaze.OperatorView.Feed
 {
-    /// <summary>The short start-up of a drone already in the air: a small window over the live picture.</summary>
+    /// <summary>The short start-up of a drone already in the air: a small station window over the live picture.</summary>
     internal static class ReconnectWindow
     {
-        public const float Length = 2.2f;
+        private const int Width = 416;
+        private const int Height = 132;
+        private const int PanelAt = 200;
+        private const float FoundAt = 0.5f;
 
-        private const int Column = 24;
-        private const int Row = 11;
-        private const int Width = 48;
-
-        public static void Draw(TerminalScreen screen, in BootData data, float progress)
+        /// <param name="progress">0..1 of the time the window is up.</param>
+        public static void Draw(PixelCanvas canvas, DroneDrawing drone, in BootData data, float progress)
         {
-            screen.Rect(Column * 20f, Row * 36f, Width * 20f, 8 * 36f, TerminalPalette.Background);
-            screen.Box(Column, Row, Width, 8, TerminalPalette.Frame, "RECONNECT  " + data.Unit, twin: true);
+            int x = (canvas.Width - Width) / 2, y = (canvas.Height - Height) / 2;
+            canvas.Fill(x, y, Width, Height, TerminalPalette.Background);
+            canvas.Fill(x + PanelAt, y + 26, Width - PanelAt, Height - 46, TerminalPalette.Surface);
+            canvas.Fill(x, y + Height - 20, Width, 20, TerminalPalette.StatusBar);
+            canvas.Text(x + 12, y + 8, data.Unit, TerminalPalette.Bright);
+            canvas.Text(x + 12, y + Height - 16, progress < FoundAt ? "Waiting for video" : "Video signal found", TerminalPalette.Bright);
+            drone?.Draw(canvas, new RectInt(x + 2, y + 27, PanelAt - 4, Height - 50), DronePose.Finished, TerminalPalette.Accent, TerminalPalette.Solid);
 
-            var typer = new Typer(progress - 0.1f, 130f);
-            screen.Put(Column + 3, Row + 2, typer.Next("RELAY    " + (data.HasRelay ? data.Relay + "  " + data.RelayDistance : "NO FRIENDLY BASE")), TerminalPalette.Text);
-            screen.Put(Column + 3, Row + 3, typer.Next("CIPHER   AES-256  OK"), TerminalPalette.Text);
-            screen.Put(Column + 3, Row + 4, typer.Next("WARHEAD  " + (data.Warhead == null ? "NONE" : data.Warhead + (data.Armed ? "   ARMED" : "   SAFE"))),
-                data.Armed ? TerminalPalette.Alert : TerminalPalette.Warn);
-            screen.Meter(Column + 3, Row + 6, 42, Mathf.Clamp01(progress / 1.7f), TerminalPalette.Text);
+            int left = x + PanelAt + 12, right = x + Width - 12;
+            canvas.Text(left, y + 34, data.HasRelay ? TextFormat.Truncate(data.Relay, (right - left) / PixelCanvas.GlyphWidth) : "No friendly base",
+                data.HasRelay ? TerminalPalette.Bright : TerminalPalette.Warn);
+            if (data.HasRelay)
+            {
+                canvas.Row(left, right, y + 52, "Distance", data.RelayDistance, TerminalPalette.Label, TerminalPalette.Bright);
+            }
+
+            canvas.Row(left, right, y + 66, "Warhead", data.Warhead ?? "none", TerminalPalette.Label, TerminalPalette.Bright);
+            if (data.Warhead != null)
+            {
+                canvas.Row(left, right, y + 80, "Fuze", data.Armed ? "armed" : "safe", TerminalPalette.Label, data.Armed ? TerminalPalette.Alert : TerminalPalette.Warn);
+            }
         }
     }
 }

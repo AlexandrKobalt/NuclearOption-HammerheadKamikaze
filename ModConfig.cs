@@ -46,7 +46,7 @@ namespace HammerheadKamikaze
                 OperatorViewSection,
                 "Intro",
                 true,
-                "Play the connect sequence when you take control of a drone: on the ground a test card that waits for the throttle, then a ground station console that runs faster with more throttle; in the air a short window. If false, only a short fade-in is used.");
+                "Play the connect sequence when you take control of a drone: on the ground the ground station waits for the throttle and prints its boot log, cut short when the drone starts moving, then colour bars until the video link is up; in the air a short window. If false, only a short fade-in is used.");
 
             IntroFirstConnectOnly = config.Bind(
                 OperatorViewSection,

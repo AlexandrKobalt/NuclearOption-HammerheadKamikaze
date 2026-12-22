@@ -14,7 +14,7 @@ namespace HammerheadKamikaze
     {
         public const string PluginGuid = "com.nuclearoption.hammerheadkamikaze";
         public const string PluginName = "Hammerhead Kamikaze";
-        public const string PluginVersion = "0.4.0";
+        public const string PluginVersion = "0.5.0";
 
         public static Plugin Instance { get; private set; }
         public static ManualLogSource Log { get; private set; }

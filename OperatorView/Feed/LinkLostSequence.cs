@@ -1,18 +1,20 @@
+using HammerheadKamikaze.OperatorView.Feed.Model;
 using HammerheadKamikaze.OperatorView.Sortie;
 using HammerheadKamikaze.OperatorView.Terminal;
+using HammerheadKamikaze.OperatorView.Ui;
 using UnityEngine;
 
 namespace HammerheadKamikaze.OperatorView.Feed
 {
     /// <summary>
-    /// The drone is lost. The last frame stays on screen, the test card cuts in with "NO SIGNAL", breaks up, and the
+    /// The drone is lost. The last frame stays on screen, the colour bars cut in with "No signal", breaks up, and the
     /// sortie report follows and stays until the player closes it. It outlives the cockpit view (the game leaves it
     /// when the drone dies), which is why it is on the overlay.
     /// </summary>
     internal sealed class LinkLostSequence
     {
         private const float FreezeDuration = 0.9f;
-        private const float CardDuration = 0.7f;
+        private const float CardDuration = 1.2f;
         private const float BreakUpDuration = 0.35f;
         private const float CollectDuration = 1.2f;
         private const float LineStep = 0.12f;
@@ -25,7 +27,8 @@ namespace HammerheadKamikaze.OperatorView.Feed
         private readonly FrameRecorder _recorder;
         private readonly SortieTracker _sortie;
         private readonly SortieSummary _summary = new SortieSummary();
-        private readonly string _operator;
+        private readonly ReportModels _models = new ReportModels();
+        private readonly string _profile;
 
         private float _time;
         private float _summaryTimer;
@@ -35,12 +38,12 @@ namespace HammerheadKamikaze.OperatorView.Feed
         private bool _cardShown;
         private bool _brokeUp;
 
-        public LinkLostSequence(FeedOverlay overlay, FrameRecorder recorder, SortieTracker sortie, string operatorName)
+        public LinkLostSequence(FeedOverlay overlay, FrameRecorder recorder, SortieTracker sortie, string unit)
         {
             _overlay = overlay;
             _recorder = recorder;
             _sortie = sortie;
-            _operator = operatorName;
+            _profile = StationPage.FileName(unit);
 
             overlay.Reset();
             overlay.Visible = true;
@@ -55,7 +58,12 @@ namespace HammerheadKamikaze.OperatorView.Feed
 
         private float ReportComplete
         {
-            get { return ReportAt + CollectDuration + ReportScreen.Shown(_summary) * LineStep; }
+            get { return ReportAt + CollectDuration + ShownLines * LineStep; }
+        }
+
+        private int ShownLines
+        {
+            get { return ReportScreen.Shown(_summary, _overlay.Screen.Canvas.Height); }
         }
 
         public void Update(float dt)
@@ -68,6 +76,7 @@ namespace HammerheadKamikaze.OperatorView.Feed
             }
 
             _time += dt;
+            _models.Load(_summary);
             _overlay.AnimateNoise(dt);
 
             // Damage keeps arriving while the shockwave travels, so the table is rebuilt as long as it is up.
@@ -140,7 +149,7 @@ namespace HammerheadKamikaze.OperatorView.Feed
                 step = wheel > 0f ? -3 : 3;
             }
 
-            _scroll = Mathf.Clamp(_scroll + step, 0, ReportScreen.ScrollLimit(_summary));
+            _scroll = Mathf.Clamp(_scroll + step, 0, ReportScreen.ScrollLimit(_summary, _overlay.Screen.Canvas.Height));
         }
 
         private void UpdateFreeze()
@@ -161,14 +170,9 @@ namespace HammerheadKamikaze.OperatorView.Feed
                 _cardShown = true;
                 _overlay.Frozen.enabled = false;
                 _overlay.FrozenTear.Hide();
-                _overlay.Card.gameObject.SetActive(true);
-                _overlay.Card.localScale = Vector3.one;
-                _overlay.CardImage.color = Color.white;
                 _overlay.SetNoise(0f);
-                _overlay.Screen.Begin();
-                _overlay.Stamp("NO SIGNAL", TerminalPalette.Alert);
-                _overlay.Screen.End();
-                FeedAudio.PlayNoSignal();
+                _overlay.ShowBars("No signal", TerminalPalette.Bright);
+                FeedAudio.PlayShortTestTone();
             }
         }
 
@@ -180,8 +184,7 @@ namespace HammerheadKamikaze.OperatorView.Feed
                 _overlay.Frozen.enabled = false;
                 _overlay.FrozenTear.Hide();
                 _overlay.Card.gameObject.SetActive(true);
-                _overlay.Screen.Begin();
-                _overlay.Screen.End();
+                _overlay.Screen.Hide();
                 FeedAudio.PlayCrackle();
             }
 
@@ -201,15 +204,50 @@ namespace HammerheadKamikaze.OperatorView.Feed
             _overlay.SetNoise(0f);
 
             _overlay.Screen.Begin();
-            ReportScreen.Draw(_overlay.Screen, _sortie, _summary, _operator, age, CollectDuration, LineStep, _scroll);
+            ReportScreen.Draw(_overlay.Screen.Canvas, _models, Data(), age, CollectDuration, LineStep, _scroll);
             _overlay.Screen.End();
 
-            int lines = age < CollectDuration ? 0 : Mathf.Min(ReportScreen.Shown(_summary), 1 + Mathf.FloorToInt((age - CollectDuration) / LineStep));
+            int lines = Mathf.Min(ReportScreen.FlightLines, 1 + Mathf.FloorToInt(age / LineStep));
+            if (age >= CollectDuration)
+            {
+                lines += Mathf.Min(ShownLines, 1 + Mathf.FloorToInt((age - CollectDuration) / LineStep));
+            }
+
             if (lines > _linesShown)
             {
                 _linesShown = lines;
                 FeedAudio.PlayBlip();
             }
+        }
+
+        private string Outcome(bool shotDown)
+        {
+            if (!shotDown)
+            {
+                return string.IsNullOrEmpty(_sortie.Yield) ? "Warhead detonated" : "Warhead detonated, " + _sortie.Yield;
+            }
+
+            string loss = _sortie.Killer != null ? "Shot down by " + _sortie.Killer : "Airframe lost";
+            return _sortie.Detonated ? loss + ", warhead detonated" : loss;
+        }
+
+        private ReportData Data()
+        {
+            bool shotDown = !_sortie.Detonated || _sortie.DetonatedAfterLoss;
+            return new ReportData
+            {
+                Profile = _profile,
+                Outcome = Outcome(shotDown),
+                Failed = shotDown,
+                FlightTime = TextFormat.MinutesSeconds(_sortie.FlightTime),
+                Distance = UnitConverter.DistanceReading(_sortie.Distance),
+                MaxSpeed = UnitConverter.SpeedReading(_sortie.MaxSpeed),
+                FuelLeft = Mathf.RoundToInt(_sortie.Fuel * 100f) + " %",
+                Grid = _sortie.Grid,
+                Altitude = UnitConverter.AltitudeReading(_sortie.AltitudeAboveGround),
+                Summary = _summary,
+                CloseKey = SkipKey.Label
+            };
         }
     }
 }

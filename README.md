@@ -23,7 +23,7 @@ A gameplay mod for **Nuclear Option** (0.35 "Cold Front", Unity 6) that turns th
 
 ## Drone operator view
 
-**Connection screens.** On the ground: a test card that waits for throttle input, then a ground station console that runs faster with more throttle. In the air: a short window over the live picture. `Enter` skips.
+**Connection screens.** On the ground: the ground station waits for throttle input and boots the drone, with a log in the style of the game's cockpits; then the onboard camera connects through colour bars. The log is cut short once the drone starts moving. In the air: a short window over the live picture. `Enter` skips.
 
 **Drone HUD.** Replaces the vanilla flight HUD:
 
@@ -38,13 +38,13 @@ The target camera window is moved to the right.
 
 **Interference** follows what happens to the drone: high G, a fast descent, structural damage, a missile warning, lost line of sight to the relay base.
 
-**Sortie report.** Shown after the drone is lost: how it was lost, flight time, maximum speed, distance, fuel left, impact grid and altitude, destroyed and damaged units, enemy losses. A long list scrolls with the `Up` / `Down` arrows or the mouse wheel. `Enter` shows the whole report at once, the next press closes it.
+**Sortie report.** Shown after the drone is lost: how it was lost, flight time, maximum speed, distance, fuel left, impact grid and altitude, enemy and friendly losses with their cost and the net result, and turning models of the units destroyed. A long list scrolls with the `Up` / `Down` arrows or the mouse wheel. `Enter` shows the whole report at once, the next press closes it.
 
 ## Installation
 
 1. Install [BepInEx 5](https://github.com/BepInEx/BepInEx) (Mono, x64) into the game folder - or let **NOMM** (Nuclear Option Mod Manager) do it.
 2. Put `HammerheadKamikaze.dll` into `Nuclear Option/BepInEx/plugins/HammerheadKamikaze/`.
-3. Start the game. The log (`BepInEx/LogOutput.log`) should contain `Hammerhead Kamikaze 0.4.0 loaded successfully`.
+3. Start the game. The log (`BepInEx/LogOutput.log`) should contain `Hammerhead Kamikaze 0.5.0 loaded successfully`.
 
 ### Multiplayer
 

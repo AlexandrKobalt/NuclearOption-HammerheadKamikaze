@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using HammerheadKamikaze.OperatorView.Feed;
+using HammerheadKamikaze.OperatorView.Feed.Model;
 using HammerheadKamikaze.OperatorView.Hud;
 using HammerheadKamikaze.OperatorView.Sortie;
 using HammerheadKamikaze.OperatorView.Telemetry;
@@ -36,6 +37,8 @@ namespace HammerheadKamikaze.OperatorView
         private PictureEffects _picture;
         private OperatorHud _hud;
         private FeedOverlay _overlay;
+        private string _unitLabel;
+        private DroneDrawing _drawing;
         private IntroSequence _intro;
         private LinkLostSequence _linkLost;
         private FrameRecorder _recorder;
@@ -102,7 +105,7 @@ namespace HammerheadKamikaze.OperatorView
         private void Initialize(Aircraft aircraft)
         {
             _aircraft = aircraft;
-            string unitLabel = !string.IsNullOrEmpty(aircraft.definition.unitName) ? aircraft.definition.unitName : aircraft.definition.jsonKey;
+            _unitLabel = !string.IsNullOrEmpty(aircraft.definition.unitName) ? aircraft.definition.unitName : aircraft.definition.jsonKey;
 
             _telemetry = new FeedTelemetry(aircraft);
             _telemetry.Update(0.001f);
@@ -113,7 +116,9 @@ namespace HammerheadKamikaze.OperatorView
             _picture = new PictureEffects(transform);
             _hud = ModConfig.CustomFlightHud.Value ? new OperatorHud(aircraft, _telemetry, _interference) : null;
             _overlay = new FeedOverlay(transform);
-            _intro = new IntroSequence(_overlay, aircraft, unitLabel, _telemetry);
+            DroneModel model = DroneModelReader.For(aircraft.definition);
+            _drawing = model != null ? new DroneDrawing(model) : null;
+            _intro = new IntroSequence(_overlay, aircraft, _unitLabel, _telemetry, _drawing);
             StartCoroutine(RecordFrames());
         }
 
@@ -185,7 +190,7 @@ namespace HammerheadKamikaze.OperatorView
             _hud = null;
             _picture.Destroy();
             _picture = null;
-            _linkLost = new LinkLostSequence(_overlay, _recorder, _sortie, _intro.Operator);
+            _linkLost = new LinkLostSequence(_overlay, _recorder, _sortie, _unitLabel);
         }
 
         private bool AircraftLost()
@@ -205,6 +210,7 @@ namespace HammerheadKamikaze.OperatorView
             _picture?.Destroy();
             _interference?.Dispose();
             _recorder?.Release();
+            _overlay?.Release();
 
             if (_current == this)
             {
