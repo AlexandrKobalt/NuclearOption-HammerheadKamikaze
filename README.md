@@ -44,7 +44,7 @@ The target camera window is moved to the right.
 
 1. Install [BepInEx 5](https://github.com/BepInEx/BepInEx) (Mono, x64) into the game folder - or let **NOMM** (Nuclear Option Mod Manager) do it.
 2. Put `HammerheadKamikaze.dll` into `Nuclear Option/BepInEx/plugins/HammerheadKamikaze/`.
-3. Start the game. The log (`BepInEx/LogOutput.log`) should contain `Hammerhead Kamikaze 0.5.0 loaded successfully`.
+3. Start the game. The log (`BepInEx/LogOutput.log`) should contain `Hammerhead Kamikaze 0.5.1 loaded successfully`.
 
 ### Multiplayer
 

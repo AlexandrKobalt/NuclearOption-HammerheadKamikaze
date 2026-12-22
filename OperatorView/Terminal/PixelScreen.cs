@@ -34,10 +34,24 @@ namespace HammerheadKamikaze.OperatorView.Terminal
             set { _image.color = new Color(1f, 1f, 1f, value); }
         }
 
+        /// <summary>The size the canvas has on the current screen.</summary>
+        public static Vector2Int CanvasSize
+        {
+            get
+            {
+                int zoom = Zoom;
+                return new Vector2Int(Mathf.CeilToInt(Screen.width / (float)zoom), Mathf.CeilToInt(Screen.height / (float)zoom));
+            }
+        }
+
+        private static int Zoom
+        {
+            get { return Mathf.Max(1, Mathf.Min(Screen.width / MinWidth, Screen.height / MinHeight)); }
+        }
+
         public void Begin()
         {
-            int zoom = Mathf.Max(1, Mathf.Min(Screen.width / MinWidth, Screen.height / MinHeight));
-            int width = Mathf.CeilToInt(Screen.width / (float)zoom), height = Mathf.CeilToInt(Screen.height / (float)zoom);
+            int zoom = Zoom, width = CanvasSize.x, height = CanvasSize.y;
             if (width != Canvas.Width || height != Canvas.Height || _texture == null)
             {
                 Release();

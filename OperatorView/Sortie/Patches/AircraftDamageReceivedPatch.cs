@@ -1,3 +1,4 @@
+using System;
 using System.Reflection;
 using HammerheadKamikaze.Core;
 using HarmonyLib;
@@ -16,9 +17,16 @@ namespace HammerheadKamikaze.OperatorView.Sortie.Patches
         [HarmonyPrefix]
         private static void Prefix(Aircraft __instance)
         {
-            if (SortieTracker.Current != null)
+            try
             {
-                SortieTracker.Current.DamageSeen(__instance);
+                if (SortieTracker.Current != null)
+                {
+                    SortieTracker.Current.DamageSeen(__instance);
+                }
+            }
+            catch (Exception ex)
+            {
+                OperatorViewSession.Fail(ex);
             }
         }
     }

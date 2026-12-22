@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using HammerheadKamikaze.Content;
 using HammerheadKamikaze.Core;
 using HarmonyLib;
 using UnityEngine;
@@ -65,7 +64,8 @@ namespace HammerheadKamikaze.Warhead
         {
             CarrierSignature.Release(attachedUnit, this);
 
-            if(attachedUnit != null && Primaries.TryGetValue(attachedUnit, out KamikazeWarheadWeapon registered) && registered == this)
+            // By reference: the aircraft may be destroyed before its parts, and Unity then calls it null.
+            if (!ReferenceEquals(attachedUnit, null) && Primaries.TryGetValue(attachedUnit, out KamikazeWarheadWeapon registered) && ReferenceEquals(registered, this))
             {
                 Primaries.Remove(attachedUnit);
             }

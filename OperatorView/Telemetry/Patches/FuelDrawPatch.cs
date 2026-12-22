@@ -1,3 +1,4 @@
+using System;
 using HarmonyLib;
 
 namespace HammerheadKamikaze.OperatorView.Telemetry.Patches
@@ -9,7 +10,14 @@ namespace HammerheadKamikaze.OperatorView.Telemetry.Patches
         [HarmonyPrefix]
         private static void Prefix(Aircraft __instance, float fuelDrawn)
         {
-            FuelFlowMeter.Watched?.Record(__instance, fuelDrawn);
+            try
+            {
+                FuelFlowMeter.Watched?.Record(__instance, fuelDrawn);
+            }
+            catch (Exception ex)
+            {
+                OperatorViewSession.Fail(ex);
+            }
         }
     }
 }

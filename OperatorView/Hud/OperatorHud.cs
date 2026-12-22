@@ -78,11 +78,6 @@ namespace HammerheadKamikaze.OperatorView.Hud
             }
         }
 
-        public void Hide()
-        {
-            _layer.Group.alpha = 0f;
-        }
-
         public void Destroy()
         {
             RestoreVanilla();

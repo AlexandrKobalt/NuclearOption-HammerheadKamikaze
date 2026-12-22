@@ -1,3 +1,4 @@
+using System;
 using HarmonyLib;
 
 namespace HammerheadKamikaze.OperatorView.Sortie.Patches
@@ -9,9 +10,16 @@ namespace HammerheadKamikaze.OperatorView.Sortie.Patches
         [HarmonyPrefix]
         private static void Prefix(Unit __instance, PersistentID lastDamagedBy)
         {
-            if (SortieTracker.Current != null)
+            try
             {
-                SortieTracker.Current.DamageCredited(__instance, lastDamagedBy);
+                if (SortieTracker.Current != null)
+                {
+                    SortieTracker.Current.DamageCredited(__instance, lastDamagedBy);
+                }
+            }
+            catch (Exception ex)
+            {
+                OperatorViewSession.Fail(ex);
             }
         }
     }

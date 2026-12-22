@@ -1,3 +1,4 @@
+using System;
 using System.Reflection;
 using HammerheadKamikaze.Core;
 using HarmonyLib;
@@ -16,9 +17,16 @@ namespace HammerheadKamikaze.OperatorView.Sortie.Patches
         [HarmonyPostfix]
         private static void Postfix(PersistentID killerID, PersistentID killedID)
         {
-            if (SortieTracker.Current != null)
+            try
             {
-                SortieTracker.Current.UnitKilled(killerID, killedID);
+                if (SortieTracker.Current != null)
+                {
+                    SortieTracker.Current.UnitKilled(killerID, killedID);
+                }
+            }
+            catch (Exception ex)
+            {
+                OperatorViewSession.Fail(ex);
             }
         }
     }

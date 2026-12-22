@@ -1,3 +1,4 @@
+using System;
 using HammerheadKamikaze.Core;
 using HammerheadKamikaze.OperatorView.Ui;
 using HammerheadKamikaze.Warhead;
@@ -16,16 +17,29 @@ namespace HammerheadKamikaze.OperatorView.Sortie
         private PersistentID _id;
         private FactionHQ _faction;
         private KamikazeWarheadWeapon _warhead;
-        // Global positions: the world is re-centred on the camera now and then, transform positions jump with it.
-        private GlobalPosition _lastPosition;
-        private float _startTime = -1f;
+        private FlightMeter _flight;
+        private bool _started;
         private float _lostTime = -1f;
         private GlobalPosition _lostPosition;
 
         public static SortieTracker Current { get; private set; }
 
-        public float FlightTime { get; private set; }
-        public float Distance { get; private set; }
+        public Aircraft Drone
+        {
+            get { return _drone; }
+        }
+
+        /// <summary>Since the first movement, seconds.</summary>
+        public float FlightTime
+        {
+            get { return _flight.Time; }
+        }
+
+        public float Distance
+        {
+            get { return _flight.Distance; }
+        }
+
         public float MaxSpeed { get; private set; }
         public float Fuel { get; private set; }
         /// <summary>Height above ground at the last moment of the link, metres.</summary>
@@ -59,14 +73,23 @@ namespace HammerheadKamikaze.OperatorView.Sortie
                 return Current;
             }
 
-            if (Current != null)
-            {
-                Destroy(Current.gameObject);
-            }
-
+            Discard();
             Current = new GameObject("HK_SortieTracker").AddComponent<SortieTracker>();
             Current.Initialize(drone);
             return Current;
+        }
+
+        /// <summary>Ends the running record, if any.</summary>
+        public static void Discard()
+        {
+            SortieTracker tracker = Current;
+            Current = null;
+            if (tracker != null)
+            {
+                // Destroyed at the end of the frame, until then it must do nothing.
+                tracker.enabled = false;
+                Destroy(tracker.gameObject);
+            }
         }
 
         private void Initialize(Aircraft drone)
@@ -74,11 +97,23 @@ namespace HammerheadKamikaze.OperatorView.Sortie
             _drone = drone;
             _id = drone.persistentID;
             _faction = drone.NetworkHQ;
-            _lastPosition = drone.GlobalPosition();
-            Update();
+            _flight = new FlightMeter(drone.GlobalPosition());
+            Track();
         }
 
         private void Update()
+        {
+            try
+            {
+                Track();
+            }
+            catch (Exception ex)
+            {
+                OperatorViewSession.Fail(ex);
+            }
+        }
+
+        private void Track()
         {
             if (_lostTime >= 0f)
             {
@@ -97,15 +132,9 @@ namespace HammerheadKamikaze.OperatorView.Sortie
             }
 
             GlobalPosition position = _drone.GlobalPosition();
-            Distance += (position - _lastPosition).magnitude;
-            _lastPosition = position;
             // Flight time runs from the first movement, not from the wait on the ground.
-            if (_startTime < 0f && _drone.speed > 3f)
-            {
-                _startTime = Time.time;
-            }
-
-            FlightTime = _startTime < 0f ? 0f : Time.time - _startTime;
+            _flight.Update(position, _started ? Time.deltaTime : 0f);
+            _started |= _drone.speed > 3f;
             MaxSpeed = Mathf.Max(MaxSpeed, _drone.speed);
             Fuel = Mathf.Clamp01(_drone.GetFuelLevel());
             AltitudeAboveGround = Mathf.Max(0f, _drone.radarAlt);
@@ -119,7 +148,7 @@ namespace HammerheadKamikaze.OperatorView.Sortie
             {
                 Grid = SceneSingleton<DynamicMap>.i.gridLabels.GetGridPosition(_lostPosition) ?? "--";
             }
-            catch (System.Exception ex)
+            catch (Exception ex)
             {
                 Plugin.Log.LogWarning($"Sortie report: no map grid for the impact point: {ex.Message}");
             }

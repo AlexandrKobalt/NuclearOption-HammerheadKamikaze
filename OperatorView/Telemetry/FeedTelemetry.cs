@@ -24,15 +24,24 @@ namespace HammerheadKamikaze.OperatorView.Telemetry
         private float _losTimer;
         private Airbase _base;
 
-        private GlobalPosition _lastPosition;
+        private readonly FlightMeter _flight;
 
         public FeedTelemetry(Aircraft aircraft)
         {
             _aircraft = aircraft;
             _fuelFlow = FuelFlowMeter.Watched = new FuelFlowMeter(aircraft);
-            _lastPosition = aircraft.GlobalPosition();
+            _flight = new FlightMeter(aircraft.GlobalPosition());
             _baseTimer = 99f;
             _losTimer = 99f;
+        }
+
+        /// <summary>Stops the fuel flow measurement, unless a newer view has taken it over.</summary>
+        public void Dispose()
+        {
+            if (FuelFlowMeter.Watched == _fuelFlow)
+            {
+                FuelFlowMeter.Watched = null;
+            }
         }
 
         // ---- values refreshed by Update ----
@@ -66,8 +75,17 @@ namespace HammerheadKamikaze.OperatorView.Telemetry
         /// <summary>Compass bearing the wind blows from, degrees.</summary>
         public float WindFrom { get; private set; }
 
-        public float FlightTime { get; private set; }
-        public float DistanceFlown { get; private set; }
+        /// <summary>Since the connection, seconds.</summary>
+        public float FlightTime
+        {
+            get { return _flight.Time; }
+        }
+
+        /// <summary>Since the connection, metres.</summary>
+        public float DistanceFlown
+        {
+            get { return _flight.Distance; }
+        }
 
         public void Update(float dt)
         {
@@ -76,13 +94,7 @@ namespace HammerheadKamikaze.OperatorView.Telemetry
                 return;
             }
 
-            FlightTime += dt;
-
-            // Global positions: the world is re-centred now and then, and transform positions jump with it.
-            GlobalPosition position = _aircraft.GlobalPosition();
-            DistanceFlown += (position - _lastPosition).magnitude;
-            _lastPosition = position;
-
+            _flight.Update(_aircraft.GlobalPosition(), dt);
             UpdateMotion();
             UpdateFuel(dt);
             UpdateRelay(dt);
@@ -197,58 +209,36 @@ namespace HammerheadKamikaze.OperatorView.Telemetry
 
         /// <summary>
         /// The nearest friendly airbase. The game's own <c>TryGetNearestAirbase</c> also demands a suitable runway and
-        /// reported nothing in practice; a relay needs no runway, so the airbases are scanned directly.
+        /// reported nothing in practice; a relay needs no runway, so all airbases of the faction count.
         /// </summary>
         private Airbase FindRelayBase()
         {
+            FactionHQ hq = _aircraft.NetworkHQ;
+            if (hq == null)
+            {
+                return null;
+            }
+
             Airbase best = null;
-            int total = 0;
-            int friendly = 0;
-            var seen = new System.Text.StringBuilder();
-            try
+            float bestDistance = float.MaxValue;
+            foreach (Airbase airbase in hq.GetAirbases())
             {
-                FactionHQ hq = _aircraft.NetworkHQ;
-                float bestDistance = float.MaxValue;
-                foreach (Airbase airbase in UnityEngine.Object.FindObjectsByType<Airbase>(FindObjectsSortMode.None))
+                if (airbase.disabled)
                 {
-                    total++;
-                    if (!_relayLogged && airbase != null)
-                    {
-                        seen.Append(' ').Append(airbase.name).Append('=')
-                            .Append(airbase.CurrentHQ != null ? airbase.CurrentHQ.faction.factionName : "no faction")
-                            .Append(airbase.disabled ? " (disabled);" : ";");
-                    }
-
-                    if (airbase == null || airbase.disabled || (hq != null && airbase.CurrentHQ != hq))
-                    {
-                        continue;
-                    }
-
-                    friendly++;
-                    Vector3 position = airbase.center != null ? airbase.center.position : airbase.transform.position;
-                    float distance = (position - _aircraft.transform.position).sqrMagnitude;
-                    if (distance < bestDistance)
-                    {
-                        bestDistance = distance;
-                        best = airbase;
-                    }
+                    continue;
                 }
-            }
-            catch (Exception ex)
-            {
-                Plugin.Log.LogWarning($"Relay base search failed: {ex.Message}");
-            }
 
-            if (!_relayLogged)
-            {
-                _relayLogged = true;
-                Plugin.Log.LogInfo($"Relay base search: {total} airbases in the scene, {friendly} friendly to this drone, chosen '{(best != null ? best.name : "none")}'. Drone faction: {(_aircraft.NetworkHQ != null ? _aircraft.NetworkHQ.faction.factionName : "none")}. Airbases:{seen}");
+                Vector3 position = airbase.center != null ? airbase.center.position : airbase.transform.position;
+                float distance = (position - _aircraft.transform.position).sqrMagnitude;
+                if (distance < bestDistance)
+                {
+                    bestDistance = distance;
+                    best = airbase;
+                }
             }
 
             return best;
         }
-
-        private bool _relayLogged;
 
         private void UpdateMisc()
         {

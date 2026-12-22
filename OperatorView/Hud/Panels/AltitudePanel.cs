@@ -22,7 +22,7 @@ namespace HammerheadKamikaze.OperatorView.Hud.Panels
         private readonly float _factor;
         private readonly HudTape _tape;
         private readonly HudText _value;
-        private readonly RectTransform _radarFrame;
+        private readonly HudFrame _radarFrame;
         private readonly HudText _radar;
         private readonly RectTransform _caret;
         private readonly HudText _climb;
@@ -78,7 +78,7 @@ namespace HammerheadKamikaze.OperatorView.Hud.Panels
             Color color = radar < LowAltitude && climb < -1f ? HudStyle.Warn : HudStyle.Ink;
             _radar.Color = color;
             _radar.Set(radar > 0f ? Format(radar * _factor) : "--");
-            HudDraw.SetFrameColor(_radarFrame, color);
+            _radarFrame.Color = color;
             _climb.Set(UnitConverter.ClimbRateReading(climb));
         }
 

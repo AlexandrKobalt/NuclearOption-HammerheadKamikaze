@@ -1,8 +1,7 @@
 using System.Collections.Generic;
-using HammerheadKamikaze.Warhead;
 using UnityEngine;
 
-namespace HammerheadKamikaze.Content
+namespace HammerheadKamikaze.Warhead
 {
     /// <summary>
     /// The warhead has no artwork: its icon is a white plate with the yield written on it ("2000" over "KG").

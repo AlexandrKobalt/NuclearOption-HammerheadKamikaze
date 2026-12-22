@@ -133,6 +133,7 @@ namespace HammerheadKamikaze.Warhead.Network
 
         // ---- server side ----
 
+        // The drone may be shot down already: its owner keeps it until the next sortie.
         private static bool TryGetSenderWarhead(INetworkPlayer sender, out KamikazeWarheadWeapon warhead)
         {
             warhead = null;
@@ -142,12 +143,13 @@ namespace HammerheadKamikaze.Warhead.Network
             }
 
             Aircraft aircraft = player.Aircraft;
-            return aircraft != null && !aircraft.disabled && KamikazeWarheadWeapon.TryGet(aircraft, out warhead);
+            return aircraft != null && KamikazeWarheadWeapon.TryGet(aircraft, out warhead);
         }
 
         private static void OnArmMessage(INetworkPlayer sender, WarheadArmMessage message)
         {
-            if (!TryGetSenderWarhead(sender, out KamikazeWarheadWeapon warhead))
+            // The switch of a drone that is shot down stays as it was.
+            if (!TryGetSenderWarhead(sender, out KamikazeWarheadWeapon warhead) || warhead.attachedUnit.disabled)
             {
                 return;
             }
@@ -156,6 +158,7 @@ namespace HammerheadKamikaze.Warhead.Network
             Plugin.Log.LogInfo($"Warhead of {warhead.attachedUnit} is now {(warhead.IsArmed ? "ARMED" : "SAFE")} (reported by its pilot).");
         }
 
+        // An armed warhead stays live on a drone that is shot down, as it does on the host.
         private static void OnDetonateMessage(INetworkPlayer sender, WarheadDetonateMessage message)
         {
             if (!TryGetSenderWarhead(sender, out KamikazeWarheadWeapon warhead) || !warhead.IsArmed || warhead.HasDetonated)

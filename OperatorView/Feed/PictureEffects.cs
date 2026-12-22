@@ -15,6 +15,7 @@ namespace HammerheadKamikaze.OperatorView.Feed
     internal sealed class PictureEffects
     {
         private readonly Volume _volume;
+        private readonly VolumeProfile _profile;
         private readonly FilmGrain _filmGrain;
         private readonly ChromaticAberration _chromaticAberration;
         private readonly LensDistortion _lensDistortion;
@@ -37,6 +38,7 @@ namespace HammerheadKamikaze.OperatorView.Feed
             VolumeProfile profile = ScriptableObject.CreateInstance<VolumeProfile>();
             profile.hideFlags = HideFlags.HideAndDontSave;
 
+            _profile = profile;
             _filmGrain = profile.Add<FilmGrain>(true);
             _filmGrain.intensity.value = 0.35f;
             _filmGrain.response.value = 0.8f;
@@ -157,9 +159,20 @@ namespace HammerheadKamikaze.OperatorView.Feed
         public void Destroy()
         {
             _layer.Destroy();
-            if (_volume != null && _volume.sharedProfile != null)
+            if (_volume != null)
             {
-                Object.Destroy(_volume.sharedProfile);
+                _volume.enabled = false;
+            }
+
+            // The effects are objects of their own, the profile does not take them along.
+            if (_profile != null)
+            {
+                foreach (VolumeComponent effect in _profile.components)
+                {
+                    Object.Destroy(effect);
+                }
+
+                Object.Destroy(_profile);
             }
         }
 

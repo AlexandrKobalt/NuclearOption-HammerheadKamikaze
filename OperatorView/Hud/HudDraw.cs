@@ -62,21 +62,18 @@ namespace HammerheadKamikaze.OperatorView.Hud
             bar.sizeDelta = size + new Vector2(HudStyle.EdgeWidth * 2f, HudStyle.EdgeWidth * 2f);
         }
 
-        public static void SetBarColor(RectTransform bar, Color color)
-        {
-            bar.GetChild(0).GetComponent<Image>().color = color;
-        }
-
-        /// <summary>A frame of four lines; <see cref="SetFrameColor"/> repaints it.</summary>
-        public static RectTransform Frame(Transform parent, HudBand band, float x, float y, float width, float height, Color color)
+        /// <summary>A frame of four lines.</summary>
+        public static HudFrame Frame(Transform parent, HudBand band, float x, float y, float width, float height, Color color)
         {
             RectTransform frame = Node("Frame", parent, band, x + width / 2f, y + height / 2f);
             float w = HudStyle.LineWidth;
-            Bar(frame, new Vector2(0f, height / 2f), new Vector2(width + w, w), color);
-            Bar(frame, new Vector2(0f, -height / 2f), new Vector2(width + w, w), color);
-            Bar(frame, new Vector2(-width / 2f, 0f), new Vector2(w, height - w), color);
-            Bar(frame, new Vector2(width / 2f, 0f), new Vector2(w, height - w), color);
-            return frame;
+            return new HudFrame(new[]
+            {
+                Ink(Bar(frame, new Vector2(0f, height / 2f), new Vector2(width + w, w), color)),
+                Ink(Bar(frame, new Vector2(0f, -height / 2f), new Vector2(width + w, w), color)),
+                Ink(Bar(frame, new Vector2(-width / 2f, 0f), new Vector2(w, height - w), color)),
+                Ink(Bar(frame, new Vector2(width / 2f, 0f), new Vector2(w, height - w), color))
+            }, color);
         }
 
         /// <summary>A line between two positions relative to <paramref name="parent"/>'s centre.</summary>
@@ -105,12 +102,10 @@ namespace HammerheadKamikaze.OperatorView.Hud
             Segment(box, new Vector2(shoulder, -half), Vector2.zero, color);
         }
 
-        public static void SetFrameColor(RectTransform frame, Color color)
+        // The coloured part of a bar, on its dark edge.
+        private static Image Ink(RectTransform bar)
         {
-            for (int i = 0; i < frame.childCount; i++)
-            {
-                SetBarColor((RectTransform)frame.GetChild(i), color);
-            }
+            return bar.GetChild(0).GetComponent<Image>();
         }
 
         /// <summary>A flat filled rectangle given by its top left corner.</summary>

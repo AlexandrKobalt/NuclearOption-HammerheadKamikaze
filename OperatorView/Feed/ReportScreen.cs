@@ -60,7 +60,7 @@ namespace HammerheadKamikaze.OperatorView.Feed
             int limit = ScrollLimit(data.Summary, canvas.Height);
             scroll = Mathf.Clamp(scroll, 0, limit);
             DrawLosses(canvas, data.Summary, scroll, Mathf.FloorToInt((age - collect) / lineStep) + 1);
-            models.Draw(canvas, StationPage.DroneArea(canvas, StationPage.Bottom(canvas.Height)), data.Summary, age, limit > 0 ? scroll / (float)limit : 0f);
+            models.Draw(canvas, StationPage.DroneArea(canvas.Width, canvas.Height), data.Summary, age, limit > 0 ? scroll / (float)limit : 0f);
             if (limit > 0)
             {
                 canvas.Text(StationPage.Margin, canvas.Height - 16, "↑↓ to scroll", TerminalPalette.Dots);

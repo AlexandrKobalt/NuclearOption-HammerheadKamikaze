@@ -16,7 +16,7 @@ namespace HammerheadKamikaze.OperatorView.Hud.Panels
 
         private readonly FeedTelemetry _telemetry;
         private readonly FeedInterference _interference;
-        private readonly RectTransform[] _frames = new RectTransform[Bars];
+        private readonly HudFrame[] _frames = new HudFrame[Bars];
         private readonly Image[] _fills = new Image[Bars];
         private readonly HudText _distance;
         private readonly HudText _relay;
@@ -49,7 +49,7 @@ namespace HammerheadKamikaze.OperatorView.Hud.Panels
 
             for (int i = 0; i < Bars; i++)
             {
-                HudDraw.SetFrameColor(_frames[i], color);
+                _frames[i].Color = color;
                 _fills[i].color = color;
                 _fills[i].enabled = i < strength;
             }

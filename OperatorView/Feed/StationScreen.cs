@@ -28,7 +28,7 @@ namespace HammerheadKamikaze.OperatorView.Feed
             Page(canvas, data);
             // The hint is on the right, so the log may use the whole height.
             log.Draw(canvas, StationPage.Top, canvas.Height - 4, log.Printed(time));
-            drone?.Draw(canvas, StationPage.DroneArea(canvas, StationPage.Bottom(canvas.Height)), log.Pose(time), TerminalPalette.Accent, TerminalPalette.Solid);
+            drone?.Draw(canvas, StationPage.DroneArea(canvas.Width, canvas.Height), log.Pose(time), TerminalPalette.Accent, TerminalPalette.Solid);
         }
 
         private static void Page(PixelCanvas canvas, in BootData data)

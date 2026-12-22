@@ -30,11 +30,11 @@ namespace HammerheadKamikaze.OperatorView.Feed
             canvas.TextRight(canvas.Width - Margin, canvas.Height - 16, hint, TerminalPalette.Dots);
         }
 
-        /// <summary>The place of the drone, right of the log, down to <paramref name="bottom"/>.</summary>
-        public static RectInt DroneArea(PixelCanvas canvas, int bottom)
+        /// <summary>The place of the drone, right of the log.</summary>
+        public static RectInt DroneArea(int canvasWidth, int canvasHeight)
         {
             int left = Margin + Columns * PixelCanvas.GlyphWidth + 4;
-            return new RectInt(left, Top, canvas.Width - left - 4, bottom - Top);
+            return new RectInt(left, Top, canvasWidth - left - 4, Bottom(canvasHeight) - Top);
         }
 
         /// <summary>The lowest a page may draw without touching the hint.</summary>

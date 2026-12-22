@@ -8,167 +8,87 @@ namespace HammerheadKamikaze.OperatorView.Feed.Model
     /// <summary>
     /// Reads the <see cref="UnitShape"/> of a unit from the visible meshes of its prefab. The collision meshes, good
     /// enough for the drone, are bare boxes for most vehicles.
+    /// Creating it and <see cref="ReadNext"/> need the main thread and are split into small steps; <see cref="Build"/> does
+    /// the calculation and may run on any thread. See <see cref="UnitShapes"/>.
     /// </summary>
-    internal static class UnitShapeReader
+    internal sealed class UnitShapeReader
     {
         // The most detailed level below this is taken; the pictures are small and drawn by the processor.
         private const int WantedTriangles = 12000;
         private const int MaxTriangles = 80000;
-        // Across, metres: small parts of a model may cross like this too.
-        private const float SmallestGlow = 1.5f;
-        private const float GlowTolerance = 0.1f;
 
-        private static readonly Dictionary<UnitDefinition, UnitShape> Cache = new Dictionary<UnitDefinition, UnitShape>();
+        private readonly Matrix4x4 _toRoot;
+        private readonly List<MeshFilter> _parts;
+        // The same wheel or barrel may be on a unit many times.
+        private readonly Dictionary<Mesh, MeshReader> _meshes = new Dictionary<Mesh, MeshReader>();
+        private readonly List<KeyValuePair<MeshReader, Matrix4x4>> _read = new List<KeyValuePair<MeshReader, Matrix4x4>>();
 
-        /// <summary>The shape of this type of unit, null if it cannot be read.</summary>
-        public static UnitShape For(UnitDefinition definition)
+        /// <summary>Picks the parts to read.</summary>
+        public UnitShapeReader(UnitDefinition definition)
         {
-            if (Cache.TryGetValue(definition, out UnitShape shape))
+            if (definition.unitPrefab == null)
             {
-                return shape;
+                _parts = new List<MeshFilter>();
+                return;
             }
 
-            try
-            {
-                shape = definition.unitPrefab != null ? Read(definition) : null;
-                Plugin.Log.LogDebug(shape == null
-                    ? $"Sortie report: '{definition.jsonKey}' has no usable model."
-                    : $"Sortie report: '{definition.jsonKey}' read, {shape.Triangles.Length / 3} triangles, size {shape.Max - shape.Min}.");
-            }
-            catch (Exception ex)
-            {
-                Plugin.Log.LogWarning($"Sortie report: could not read the model of '{definition.jsonKey}': {ex}");
-            }
-
-            Cache[definition] = shape;
-            return shape;
-        }
-
-        private static UnitShape Read(UnitDefinition definition)
-        {
             Transform root = definition.unitPrefab.transform;
-            List<MeshFilter> parts = Parts(root);
+            _toRoot = root.worldToLocalMatrix;
+            _parts = Parts(root);
             // Effects may sit far from the unit itself.
             float reach = Mathf.Max(definition.length, definition.width, definition.height);
+            if (reach > 1f)
+            {
+                _parts.RemoveAll(part => root.InverseTransformPoint(part.transform.TransformPoint(part.sharedMesh.bounds.center)).magnitude > reach);
+            }
+
+            if (TriangleCount(_parts) > MaxTriangles)
+            {
+                _parts.Clear();
+            }
+        }
+
+        /// <summary>Copies the geometry of one more part. False if there was none left.</summary>
+        public bool ReadNext()
+        {
+            if (_read.Count == _parts.Count)
+            {
+                return false;
+            }
+
+            MeshFilter part = _parts[_read.Count];
+            Mesh mesh = part.sharedMesh;
+            if (!_meshes.TryGetValue(mesh, out MeshReader reader))
+            {
+                _meshes[mesh] = reader = new MeshReader(mesh);
+            }
+
+            _read.Add(new KeyValuePair<MeshReader, Matrix4x4>(reader, _toRoot * part.transform.localToWorldMatrix));
+            return true;
+        }
+
+        /// <summary>The shape made of the parts read, null if there is nothing to draw.</summary>
+        public UnitShape Build()
+        {
             var vertices = new List<Vector3>();
             var triangles = new List<int>();
-            foreach (MeshFilter part in parts)
+            foreach (KeyValuePair<MeshReader, Matrix4x4> part in _read)
             {
-                Mesh mesh = part.sharedMesh;
-                if (reach > 1f && root.InverseTransformPoint(part.transform.TransformPoint(mesh.bounds.center)).magnitude > reach)
-                {
-                    continue;
-                }
-
                 int first = vertices.Count, firstIndex = triangles.Count;
-                foreach (Vector3 v in MeshReader.Vertices(mesh))
+                foreach (Vector3 v in part.Key.Vertices())
                 {
-                    vertices.Add(root.InverseTransformPoint(part.transform.TransformPoint(v)));
+                    vertices.Add(part.Value.MultiplyPoint3x4(v));
                 }
 
-                foreach (int index in MeshReader.Triangles(mesh))
+                foreach (int index in part.Key.Triangles())
                 {
                     triangles.Add(first + index);
                 }
 
-                RemoveGlow(vertices, triangles, firstIndex);
+                GlowFilter.Remove(vertices, triangles, firstIndex);
             }
 
-            return triangles.Count == 0 || triangles.Count / 3 > MaxTriangles ? null : new UnitShape(vertices.ToArray(), triangles.ToArray());
-        }
-
-        /// <summary>
-        /// Drops the glow of lights on ships and towers: large quads crossing in one point in all three directions. Drawn
-        /// solid, they are stars larger than the mast they sit on.
-        /// </summary>
-        /// <param name="start">The first index to look at.</param>
-        internal static void RemoveGlow(List<Vector3> vertices, List<int> triangles, int start)
-        {
-            var at = new List<int>();
-            var middles = new List<Vector3>();
-            var normals = new List<Vector3>();
-            for (int i = start; i + 6 <= triangles.Count; i += 3)
-            {
-                if (!IsQuad(triangles, i))
-                {
-                    continue;
-                }
-
-                int low = LowestIndex(triangles, i);
-                Vector3 across = vertices[low + 2] - vertices[low];
-                if (across.magnitude >= SmallestGlow)
-                {
-                    at.Add(i);
-                    middles.Add((vertices[low] + vertices[low + 1] + vertices[low + 2] + vertices[low + 3]) * 0.25f);
-                    normals.Add(Vector3.Cross(across, vertices[low + 3] - vertices[low + 1]).normalized);
-                }
-
-                i += 3;
-            }
-
-            var crossing = new List<Vector3>();
-            for (int i = at.Count - 1; i >= 0; i--)
-            {
-                crossing.Clear();
-                for (int k = 0; k < at.Count; k++)
-                {
-                    if ((middles[k] - middles[i]).sqrMagnitude < GlowTolerance * GlowTolerance)
-                    {
-                        crossing.Add(normals[k]);
-                    }
-                }
-
-                if (InAllDirections(normals[i], crossing))
-                {
-                    triangles.RemoveRange(at[i], 6);
-                }
-            }
-        }
-
-        private static bool InAllDirections(Vector3 normal, List<Vector3> others)
-        {
-            for (int i = 0; i < others.Count; i++)
-            {
-                Vector3 cross = Vector3.Cross(normal, others[i]);
-                for (int k = i + 1; k < others.Count; k++)
-                {
-                    if (Mathf.Abs(Vector3.Dot(cross, others[k])) > 0.5f)
-                    {
-                        return true;
-                    }
-                }
-            }
-
-            return false;
-        }
-
-        // Two triangles in a row over four vertices in a row.
-        private static bool IsQuad(List<int> triangles, int at)
-        {
-            int low = LowestIndex(triangles, at), used = 0;
-            for (int i = at; i < at + 6; i++)
-            {
-                int offset = triangles[i] - low;
-                if (offset > 3)
-                {
-                    return false;
-                }
-
-                used |= 1 << offset;
-            }
-
-            return used == 15;
-        }
-
-        private static int LowestIndex(List<int> triangles, int at)
-        {
-            int low = triangles[at];
-            for (int i = at + 1; i < at + 6; i++)
-            {
-                low = Mathf.Min(low, triangles[i]);
-            }
-
-            return low;
+            return triangles.Count == 0 ? null : new UnitShape(vertices.ToArray(), triangles.ToArray());
         }
 
         private static List<MeshFilter> Parts(Transform root)
@@ -257,7 +177,8 @@ namespace HammerheadKamikaze.OperatorView.Feed.Model
             {
                 for (int s = 0; s < part.sharedMesh.subMeshCount; s++)
                 {
-                    count += part.sharedMesh.GetSubMesh(s).indexCount / 3;
+                    SubMeshDescriptor mesh = part.sharedMesh.GetSubMesh(s);
+                    count += mesh.topology == MeshTopology.Triangles ? mesh.indexCount / 3 : 0;
                 }
             }
 

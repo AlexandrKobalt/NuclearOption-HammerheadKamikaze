@@ -1,3 +1,4 @@
+using System;
 using HarmonyLib;
 
 namespace HammerheadKamikaze.OperatorView.Patches
@@ -14,6 +15,18 @@ namespace HammerheadKamikaze.OperatorView.Patches
         [HarmonyPostfix]
         [HarmonyPatch(nameof(CameraCockpitState.EnterState))]
         private static void EnterPostfix(CameraStateManager cam)
+        {
+            try
+            {
+                Enter(cam);
+            }
+            catch (Exception ex)
+            {
+                OperatorViewSession.Fail(ex);
+            }
+        }
+
+        private static void Enter(CameraStateManager cam)
         {
             if (!ModConfig.OperatorViewEnabled.Value || cam == null)
             {
@@ -37,7 +50,14 @@ namespace HammerheadKamikaze.OperatorView.Patches
         [HarmonyPatch(nameof(CameraCockpitState.LeaveState))]
         private static void LeavePostfix(CameraStateManager cam)
         {
-            OperatorViewSession.CockpitLeft();
+            try
+            {
+                OperatorViewSession.CockpitLeft();
+            }
+            catch (Exception ex)
+            {
+                OperatorViewSession.Fail(ex);
+            }
         }
     }
 }

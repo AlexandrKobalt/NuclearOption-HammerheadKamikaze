@@ -13,7 +13,7 @@ namespace HammerheadKamikaze.OperatorView.Hud
         private const float RowWidth = 340f;
 
         private readonly HudText _value;
-        private readonly RectTransform _frame;
+        private readonly HudFrame _frame;
         private readonly Image _fill;
         private int _percent = -1;
 
@@ -37,7 +37,7 @@ namespace HammerheadKamikaze.OperatorView.Hud
 
             _value.Color = color;
             _fill.color = color;
-            HudDraw.SetFrameColor(_frame, color);
+            _frame.Color = color;
         }
     }
 }

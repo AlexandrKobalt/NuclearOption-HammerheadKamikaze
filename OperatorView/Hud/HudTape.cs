@@ -21,6 +21,8 @@ namespace HammerheadKamikaze.OperatorView.Hud
         private readonly Func<float, string> _format;
         private readonly RectTransform[] _ticks;
         private readonly HudText[] _labels;
+        // The mark each label was written for.
+        private readonly float[] _labelMarks;
 
         /// <summary>A vertical tape with its line at (<paramref name="x"/>, screen middle).</summary>
         /// <param name="tickDirection">+1: ticks point right, labels are on the left; -1: the opposite.</param>
@@ -64,8 +66,10 @@ namespace HammerheadKamikaze.OperatorView.Hud
             TextAlignmentOptions alignment = horizontal ? TextAlignmentOptions.Midline
                 : tickDirection > 0 ? TextAlignmentOptions.MidlineRight : TextAlignmentOptions.MidlineLeft;
             _labels = new HudText[Mathf.CeilToInt(halfLength * 2f / pixelsPerUnit / major) + 2];
+            _labelMarks = new float[_labels.Length];
             for (int i = 0; i < _labels.Length; i++)
             {
+                _labelMarks[i] = float.NaN;
                 _labels[i] = new HudText(root, Vector2.zero, horizontal ? 20f : HudStyle.LabelSize, alignment, HudStyle.Ink);
             }
         }
@@ -110,10 +114,16 @@ namespace HammerheadKamikaze.OperatorView.Hud
                     continue;
                 }
 
-                HudText label = _labels[labelIndex++];
+                HudText label = _labels[labelIndex];
                 label.Visible = true;
                 label.Root.anchoredPosition = _horizontal ? new Vector2(offset, -17f) : new Vector2(-_tickDirection * 10f, offset);
-                label.Set(_format(mark));
+                if (_labelMarks[labelIndex] != mark)
+                {
+                    _labelMarks[labelIndex] = mark;
+                    label.Set(_format(mark));
+                }
+
+                labelIndex++;
             }
 
             for (; labelIndex < _labels.Length; labelIndex++)

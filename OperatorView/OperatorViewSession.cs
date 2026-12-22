@@ -30,6 +30,8 @@ namespace HammerheadKamikaze.OperatorView
         private const float CrackleCooldown = 0.7f;
 
         private static OperatorViewSession _current;
+        // The drone whose view failed: it is flown with the vanilla view from then on.
+        private static Aircraft _failed;
 
         private Aircraft _aircraft;
         private FeedTelemetry _telemetry;
@@ -48,7 +50,7 @@ namespace HammerheadKamikaze.OperatorView
         /// <summary>The cockpit view of a drone was entered.</summary>
         public static void Begin(Aircraft aircraft)
         {
-            if (aircraft == null)
+            if (aircraft == null || aircraft == _failed)
             {
                 return;
             }
@@ -67,9 +69,21 @@ namespace HammerheadKamikaze.OperatorView
             }
             catch (Exception ex)
             {
-                Plugin.Log.LogError($"Operator view failed to start and is switched off for this drone: {ex}");
-                End();
+                Fail(ex);
             }
+        }
+
+        /// <summary>
+        /// Something in the operator view threw. The view ends, the vanilla HUD comes back and this drone is flown without
+        /// the view from now on, so neither the game nor its log suffers from an error repeating every frame.
+        /// </summary>
+        public static void Fail(Exception ex)
+        {
+            Aircraft drone = _current != null ? _current._aircraft : SortieTracker.Current != null ? SortieTracker.Current.Drone : null;
+            Plugin.Log.LogError($"Operator view failed and is switched off for this drone: {ex}");
+            _failed = drone;
+            SortieTracker.Discard();
+            End();
         }
 
         /// <summary>
@@ -94,12 +108,15 @@ namespace HammerheadKamikaze.OperatorView
 
         private static void End()
         {
-            if (_current != null)
-            {
-                Destroy(_current.gameObject);
-            }
-
+            OperatorViewSession session = _current;
             _current = null;
+            if (session != null)
+            {
+                // Destroyed at the end of the frame, until then it must do nothing.
+                session.enabled = false;
+                session._telemetry?.Dispose();
+                Destroy(session.gameObject);
+            }
         }
 
         private void Initialize(Aircraft aircraft)
@@ -129,14 +146,34 @@ namespace HammerheadKamikaze.OperatorView
             while (_linkLost == null)
             {
                 yield return endOfFrame;
-                if (_linkLost == null && _intro.IsLive && !GameplayUI.GameIsPaused && !AircraftLost() && !_sortie.Detonated)
+                try
                 {
-                    _recorder.Capture();
+                    if (_linkLost == null && _intro.IsLive && !GameplayUI.GameIsPaused && !AircraftLost() && !_sortie.Detonated)
+                    {
+                        _recorder.Capture();
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Fail(ex);
+                    yield break;
                 }
             }
         }
 
         private void Update()
+        {
+            try
+            {
+                UpdateView();
+            }
+            catch (Exception ex)
+            {
+                Fail(ex);
+            }
+        }
+
+        private void UpdateView()
         {
             float dt = Time.unscaledDeltaTime;
 
@@ -174,7 +211,14 @@ namespace HammerheadKamikaze.OperatorView
 
         private void LateUpdate()
         {
-            _hud?.LateUpdate(Time.unscaledDeltaTime);
+            try
+            {
+                _hud?.LateUpdate(Time.unscaledDeltaTime);
+            }
+            catch (Exception ex)
+            {
+                Fail(ex);
+            }
         }
 
         private void BeginLinkLost()
@@ -185,6 +229,7 @@ namespace HammerheadKamikaze.OperatorView
             }
 
             _interference.Dispose();
+            _telemetry.Dispose();
             // The report may stay up for long: give the game its HUD and picture back now.
             _hud?.Destroy();
             _hud = null;
@@ -206,15 +251,29 @@ namespace HammerheadKamikaze.OperatorView
 
         private void OnDestroy()
         {
-            _hud?.Destroy();
-            _picture?.Destroy();
-            _interference?.Dispose();
-            _recorder?.Release();
-            _overlay?.Release();
+            // One by one: whatever fails, the rest must still be put back.
+            Release(() => _hud?.Destroy());
+            Release(() => _picture?.Destroy());
+            Release(() => _interference?.Dispose());
+            Release(() => _telemetry?.Dispose());
+            Release(() => _recorder?.Release());
+            Release(() => _overlay?.Release());
 
             if (_current == this)
             {
                 _current = null;
+            }
+        }
+
+        private static void Release(Action part)
+        {
+            try
+            {
+                part();
+            }
+            catch (Exception ex)
+            {
+                Plugin.Log.LogWarning($"Operator view: a part was not released: {ex}");
             }
         }
     }

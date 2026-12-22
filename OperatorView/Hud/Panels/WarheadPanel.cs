@@ -12,8 +12,9 @@ namespace HammerheadKamikaze.OperatorView.Hud.Panels
         private readonly GameObject _root;
         private readonly HudText _title;
         private readonly Image _fill;
-        private readonly RectTransform _frame;
+        private readonly HudFrame _frame;
         private readonly HudText _state;
+        private WarheadTier _tier;
 
         public WarheadPanel(Transform parent, Aircraft aircraft)
         {
@@ -45,11 +46,16 @@ namespace HammerheadKamikaze.OperatorView.Hud.Panels
             }
 
             bool armed = warhead.IsArmed;
-            _title.Set("WARHEAD " + warhead.Tier.YieldNumber + " " + warhead.Tier.YieldUnit);
+            if (warhead.Tier != _tier)
+            {
+                _tier = warhead.Tier;
+                _title.Set("WARHEAD " + _tier.YieldNumber + " " + _tier.YieldUnit);
+            }
+
             _fill.enabled = armed;
             _state.Set(armed ? WarheadStatusDisplay.ArmedText : WarheadStatusDisplay.SafeText);
             _state.Color = armed ? Color.white : HudStyle.Ink;
-            HudDraw.SetFrameColor(_frame, armed ? HudStyle.Alert : HudStyle.Ink);
+            _frame.Color = armed ? HudStyle.Alert : HudStyle.Ink;
         }
     }
 }

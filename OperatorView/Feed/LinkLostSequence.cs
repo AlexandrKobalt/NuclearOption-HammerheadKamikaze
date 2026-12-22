@@ -1,4 +1,3 @@
-using HammerheadKamikaze.OperatorView.Feed.Model;
 using HammerheadKamikaze.OperatorView.Sortie;
 using HammerheadKamikaze.OperatorView.Terminal;
 using HammerheadKamikaze.OperatorView.Ui;
@@ -76,7 +75,6 @@ namespace HammerheadKamikaze.OperatorView.Feed
             }
 
             _time += dt;
-            _models.Load(_summary);
             _overlay.AnimateNoise(dt);
 
             // Damage keeps arriving while the shockwave travels, so the table is rebuilt as long as it is up.
@@ -85,6 +83,11 @@ namespace HammerheadKamikaze.OperatorView.Feed
             {
                 _summaryTimer = 0.2f;
                 _summary.Rebuild(_sortie.Damage);
+                if (_time < ReportAt + CollectDuration)
+                {
+                    Vector2Int size = PixelScreen.CanvasSize;
+                    _models.Prepare(StationPage.DroneArea(size.x, size.y), _summary, CollectDuration);
+                }
             }
 
             if (SkipKey.Pressed())

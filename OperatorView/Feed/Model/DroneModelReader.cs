@@ -81,7 +81,8 @@ namespace HammerheadKamikaze.OperatorView.Feed.Model
                     continue;
                 }
 
-                Vector3[] vertices = MeshReader.Vertices(mesh);
+                var reader = new MeshReader(mesh);
+                Vector3[] vertices = reader.Vertices();
                 for (int i = 0; i < vertices.Length; i++)
                 {
                     vertices[i] = root.InverseTransformPoint(collider.transform.TransformPoint(vertices[i]));
@@ -96,7 +97,7 @@ namespace HammerheadKamikaze.OperatorView.Feed.Model
                     }
                 }
 
-                model.AddPart(PartOf(collider.name), vertices, MeshReader.Triangles(mesh), hinge);
+                model.AddPart(PartOf(collider.name), vertices, reader.Triangles(), hinge);
                 if (model.Triangles.Count / 3 > MaxTriangles)
                 {
                     return null;
